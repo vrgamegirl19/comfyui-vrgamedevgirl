@@ -800,6 +800,7 @@ export function createTimelineState({
     cancelPreviewPlayStart();
     stopSilentTimelinePlayback();
     audio.pause();
+    sceneAudio.onloadedmetadata = null;
     sceneAudio.pause();
     updatePlayPauseButton();
   }
@@ -808,6 +809,8 @@ export function createTimelineState({
     if (!segment) return false;
     const start = Math.max(0, Number(segment.start || 0));
     audio.pause();
+    // A play request still waiting for its clip to load must not start the clip picked now.
+    sceneAudio.onloadedmetadata = null;
     sceneAudio.pause();
     sceneAudio.removeAttribute("src");
     state.sceneAudioSegmentId = "";
