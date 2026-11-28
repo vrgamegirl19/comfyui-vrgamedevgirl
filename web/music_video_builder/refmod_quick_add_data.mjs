@@ -1,3 +1,4 @@
+import { isPackEntry, packCardRefmod, referenceTypeForPack } from "./refpack_data.mjs";
 import { prettyRefmodName } from "./refmods_viewer_data.mjs";
 
 // Pure helpers for Quick Add RefMod in the Reference Builder: which RefMods belong on the Subjects or Locations tab, and
@@ -31,6 +32,16 @@ export function entriesForScope(library, scope) {
 // The fields a new card takes from a RefMod, matching what picking the RefMod on a blank card does.
 export function cardFieldsFromRefmod(entry) {
   const folder = folderOf(entry);
+  if (isPackEntry(entry)) {
+    const fields = {
+      name: entry.title, description: String(entry.description || "").trim(), source: "refmod", refmod: packCardRefmod(entry),
+    };
+    if (quickAddScopeOf(entry) === "subject") {
+      fields.reference_type = referenceTypeForPack(entry.pack_type);
+      if (fields.reference_type === "outfit") fields.clothing_set = "all";
+    }
+    return fields;
+  }
   const fields = {
     name: prettyRefmodName(entry.name),
     description: String(entry.description || "").trim(),

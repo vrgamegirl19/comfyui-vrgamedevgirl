@@ -306,7 +306,7 @@ class StitchRouteTests(StitchBase):
             data = json.load(handle)
         routes = data["endpoints"]
         route = next(r for r in routes if r["method"] == "POST" and r["path"] == "/projects/{project_id}/stitch")
-        self.assertEqual(sorted(route["body_keys"]), ["audio", "audio_path", "output_prefix", "overlays", "scene_ids"])
+        self.assertEqual(sorted(route["body_keys"]), ["audio", "audio_path", "intro", "output_prefix", "overlays", "scene_ids"])
 
 
 @unittest.skipUnless(_have_ffmpeg(), "ffmpeg/ffprobe not installed")

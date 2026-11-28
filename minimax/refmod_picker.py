@@ -31,8 +31,18 @@ DESCRIBE_INSTRUCTIONS = {
         "and any distinctive marks. Ignore backgrounds, poses, lighting and camera angle."
         + _ENDING
     ),
+    # A RefPack character's own description: its outfits are separate parts, so clothing must stay out of it.
+    "face_and_hair": (
+        "These images all show the same person. Write one concise description of this person's face and hair only: "
+        "apparent age, skin tone, face shape, eyes, eyebrows, nose, lips, jaw, facial hair, and hair colour, length, "
+        "texture and style, plus any freckles, moles, scars, face or neck tattoos, piercings, earrings, glasses and "
+        "makeup. Leave out anything that is not there instead of saying it is absent. Say nothing about clothing: no "
+        "garments, collars, hats, footwear or outfit, not even in passing. Ignore the body, backgrounds, poses, "
+        "lighting and camera angle."
+        + _ENDING
+    ),
     "clothing": (
-        "These images all show the same outfit or garment. Write one concise description of the clothing only: "
+        "These images all show the same outfit or garment.Write one concise description of the clothing only: "
         "garment types, cut and fit, colours, patterns, fabrics and materials, trims, logos, footwear, jewelry and "
         "other accessories. If a person is wearing it, do not describe the person: no face, hair, skin, body, age "
         "or pose. If an image shows only the clothing, describe it directly. Ignore backgrounds, lighting and "
@@ -174,9 +184,9 @@ def _downscale(pil: Image.Image, edge: int) -> Image.Image:
 
 
 def _pick_images_to_describe(images: List[Image.Image], concept_type: str, max_images: int) -> List[Image.Image]:
-    """Up to ``max_images`` images, spread across the list. Identity always keeps its first three close-ups."""
+    """Up to ``max_images`` images, spread across the list. A person always keeps the first three close-ups."""
     count = min(max_images, len(images))
-    lead = images[:3] if concept_type == "identity" and count >= 3 else []
+    lead = images[:3] if concept_type in ("identity", "face_and_hair") and count >= 3 else []
     rest = images[len(lead):]
     room = count - len(lead)
     step = max(1, len(rest) / room) if room else 1

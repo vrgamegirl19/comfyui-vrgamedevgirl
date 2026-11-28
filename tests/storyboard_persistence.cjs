@@ -388,6 +388,7 @@ function creativeContextFixture() {
     segmentMappedExtraSubjectText: () => "",
     miniMaxH3ReferenceAssignmentLines: () => [],
     miniMaxI2VTransitionPrompt: () => "",
+    isRefmodPipelineActive: () => false,
   });
   const source = readBuilderModule("minimax_prompt.mjs");
   for (const name of ["miniMaxH3Timecode", "miniMaxH3OfficialShotPlan", "miniMaxH3SceneTimingInstruction", "miniMaxH3LiteralSceneInstruction", "miniMaxH3ReferenceSceneGroundingContract", "miniMaxH3CreativePromptContextForSegment"]) {

@@ -26,7 +26,7 @@ import { miniMaxI2VLastFrame, miniMaxI2VFramePaths } from "./minimax_keyframe_st
 import { setButtonGroupState } from "./inspector.mjs";
 import { isMiniMaxH3LatentContinuationMode, miniMaxH3FrameSize, miniMaxH3ModeLabel, normalizeMiniMaxH3Mode, normalizeMiniMaxH3Pipeline } from "./minimax_h3.mjs";
 import { refmodPreviewUrl } from "./refmod_card.mjs";
-import { attachRefmodLabels, referencePayload } from "./refmod_labels.mjs";
+import { attachRefmodLabels, motionLengthWarnings, referencePayload } from "./refmod_labels.mjs";
 import { miniMaxDialogueOrderText } from "./minimax_prompt.mjs";
 import { applyTriggerPhrase, segmentUsesNoLipSyncPerformance } from "./prompt_text.mjs";
 import { normalizeVideoPromptOrigin, sortSegments } from "./segments.mjs";
@@ -90,7 +90,7 @@ export function createVideoRender({
   loadDirtyLatentBadges, ltx25RtvSceneOrdinal, miniMaxH3ContinuityModeForSegment, miniMaxH3ModeForSegment,
   miniMaxH3PromptVisionImages, miniMaxH3SceneImageIsPromptInspiration, miniMaxH3SettingsForSegment,
   miniMaxOrderedImageReferenceItemsForSegment, miniMaxPrompt, miniMaxPromptReferenceMismatch,
-  miniMaxReferenceKeysForSegment, miniMaxRenderReferenceImagePaths, miniMaxSceneVideoButtons,
+  miniMaxReferenceKeysForSegment, miniMaxRefmodItemsForSegment, miniMaxRenderReferenceImagePaths, miniMaxSceneVideoButtons,
   nextOverlaySlotNumber, persistIngredientsSheetImages, prepareFLFRenderedFrameNextScene,
   previousAutoChainSourceSegment, projectInput, promptRunnerActionName, pushHistory, render, renderList,
   requireActiveSegment, rtvReferencesForSegment, runClearMemoryWorkflowQuiet, runMiniMaxH3PromptGeneration,
@@ -905,8 +905,11 @@ export function createVideoRender({
     const promptBase = String(generatedContinuityPrompt || (options.prompt ?? (segment?.minimax_h3_prompt || segment?.i2v_prompt || ""))).trim();
     // A prompt written before the RefMod pipeline was switched on (or before its RefMods changed) may not name them yet.
     // Putting each RefMod's label next to its character is safe to repeat, so it is done again here.
+    const sceneRefmodItems = () => (typeof miniMaxRefmodItemsForSegment === "function"
+      ? miniMaxRefmodItemsForSegment(segment)
+      : miniMaxOrderedImageReferenceItemsForSegment(segment, mode).map((item) => item.refmod).filter(Boolean));
     const prompt = refmodPipeline
-      ? attachRefmodLabels(promptBase, miniMaxOrderedImageReferenceItemsForSegment(segment, mode).map((item) => item.refmod).filter(Boolean))
+      ? attachRefmodLabels(promptBase, sceneRefmodItems())
       : promptBase;
     if (!prompt) throw new Error(`${sceneDisplayName(segment, sceneIndex)} needs a MiniMax H3 prompt.`);
     assertValidMiniMaxH3FinalPrompt(prompt, segment, mode, {
@@ -946,9 +949,8 @@ export function createVideoRender({
     }
 
     // The RefMod pipeline renders from saved RefMods, in scene order with their labels, and sends no reference images.
-    const refmodItems = refmodPipeline
-      ? miniMaxOrderedImageReferenceItemsForSegment(segment, mode).map((item) => item.refmod).filter(Boolean)
-      : [];
+    const refmodItems = refmodPipeline ? sceneRefmodItems() : [];
+    for (const warning of motionLengthWarnings(refmodItems, timelineSegmentDuration(segment))) toast(warning, true);
     if (refmodPipeline && !refmodItems.length) {
       throw new Error(`${sceneDisplayName(segment, sceneIndex)} needs at least one RefMod. Pick a RefMod on a Reference Builder card and map it to this scene.`);
     }

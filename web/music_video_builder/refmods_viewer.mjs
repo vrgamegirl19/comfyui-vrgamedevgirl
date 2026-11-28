@@ -7,9 +7,10 @@ import {
   addServerRefmod, askReportReason, loadServerLibrary, openServerDialog, removeServerRefmod, reportServerRefmod, serverPreviewUrl, shareRefmod,
 } from "./refmods_server.mjs";
 import { REFMOD_ACTIVE_TYPES } from "./refmods_studio.mjs";
+import { isPackEntry, PACK_TYPE_LABELS, partSummary } from "./refpack_data.mjs";
 import {
   addedMessage, filterRefmods, formatBytes, formatCanvas, formatTokens, groupByType, isSignInRequired, prettyRefmodName, refmodKindLabel,
-  serverHost, sharedMessage, statusLabel, typeLabel, VIEWER_SORTS,
+  serverHost, serverLibraryEntries, sharedMessage, statusLabel, typeLabel, VIEWER_SORTS,
 } from "./refmods_viewer_data.mjs";
 
 // RefMods Viewer: browse the saved RefMods by category with their pictures. RefMods are made in RefMods Studio. The left
@@ -20,6 +21,8 @@ import {
 // yours is sent to the server from its details with "Share to server". The server needs a sign-in (GitHub or Discord),
 // which the dialog in refmods_server.mjs handles. A new account's uploads wait for approval and show only to their owner
 // until then, and any shared RefMod can be reported.
+// RefPacks are listed with the RefMods, in the category their type belongs to, with their parts in the details. This holds
+// for both tabs: a RefPack is shared, added, removed and reported like a RefMod.
 
 const TYPE_LABELS = Object.fromEntries(REFMOD_ACTIVE_TYPES.map((item) => [item.value, item.label]));
 const TYPE_ORDER = REFMOD_ACTIVE_TYPES.map((item) => item.value);
@@ -39,6 +42,9 @@ const div = (css, text) => {
 
 const badge = (text, background, color) => div(`${BADGE_STYLE}background:${background};color:${color};`, text);
 
+const displayName = (item) => (isPackEntry(item) && item.title ? item.title : prettyRefmodName(item.name));
+const nounOf = (item) => (isPackEntry(item) ? "RefPack" : "RefMod");
+
 // A picture that falls back to the first letter of the name when the RefMod has no preview or it fails to load.
 export function pictureElement(item, css, previewUrl = refmodPreviewUrl(item.name)) {
   const wrap = div(`${css}position:relative;overflow:hidden;background:#09090b;display:flex;align-items:center;justify-content:center;`);
@@ -57,7 +63,7 @@ export function pictureElement(item, css, previewUrl = refmodPreviewUrl(item.nam
   return wrap;
 }
 
-export function openRefModsViewer({ onOpenStudio } = {}) {
+export function openRefModsViewer({ onOpenStudio, onEditPack } = {}) {
   document.getElementById("vrgdg-refmods-viewer")?.remove();
 
   let source = "mine"; // "mine": the RefMods in this library, "server": what others shared on the RefMod server
@@ -73,7 +79,7 @@ export function openRefModsViewer({ onOpenStudio } = {}) {
   const onServer = () => source === "server";
   // A RefMod in this library is known by its name (type/name). A shared one by its id, because two people can share the same name.
   const keyOf = (item) => (onServer() ? item.id : item.name);
-  const pictureOf = (item, css) => pictureElement(item, css, onServer() ? serverPreviewUrl(item.id) : refmodPreviewUrl(item.name));
+  const pictureOf = (item, css) => pictureElement(item, css, onServer() ? serverPreviewUrl(item.id, item.kind) : refmodPreviewUrl(item.name));
 
   const backdrop = document.createElement("div");
   backdrop.id = "vrgdg-refmods-viewer";
@@ -210,12 +216,17 @@ export function openRefModsViewer({ onOpenStudio } = {}) {
     element.title = item.description || item.name;
     element.append(pictureOf(item, "width:100%;aspect-ratio:1/1;"));
     const info = div("padding:8px 10px;display:flex;flex-direction:column;gap:5px;min-width:0;");
-    info.append(div("font-size:13px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;", prettyRefmodName(item.name)));
+    info.append(div("font-size:13px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;", displayName(item)));
     const badges = div("display:flex;gap:5px;flex-wrap:wrap;");
-    badges.append(
-      badge(typeLabel(item.type, TYPE_LABELS), "#134e4a", "#99f6e4"),
-      badge(item.kind === "video" ? "Video" : "Picture", item.kind === "video" ? "#4c1d95" : "#1e3a8a", item.kind === "video" ? "#ddd6fe" : "#bfdbfe"),
-    );
+    if (isPackEntry(item)) {
+      badges.append(badge("RefPack", "#701a75", "#f5d0fe"), badge(PACK_TYPE_LABELS[item.pack_type] || item.pack_type, "#134e4a", "#99f6e4"));
+      for (const feature of item.features || []) badges.append(badge(feature, "#27272a", "#d4d4d8"));
+    } else {
+      badges.append(
+        badge(typeLabel(item.type, TYPE_LABELS), "#134e4a", "#99f6e4"),
+        badge(item.kind === "video" ? "Video" : "Picture", item.kind === "video" ? "#4c1d95" : "#1e3a8a", item.kind === "video" ? "#ddd6fe" : "#bfdbfe"),
+      );
+    }
     if (onServer() && statusLabel(item.status)) badges.append(badge(statusLabel(item.status), "#713f12", "#fde68a"));
     info.append(badges);
     if (onServer()) info.append(div("font-size:11px;color:#a1a1aa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;", item.mine ? "Shared by you" : `Shared by ${item.uploader || "Anonymous"}`));
@@ -244,15 +255,15 @@ export function openRefModsViewer({ onOpenStudio } = {}) {
       return;
     }
     details.append(pictureOf(item, "width:100%;aspect-ratio:1/1;border-radius:8px;flex:0 0 auto;"));
-    details.append(div("font-size:16px;font-weight:900;overflow-wrap:anywhere;", prettyRefmodName(item.name)));
+    details.append(div("font-size:16px;font-weight:900;overflow-wrap:anywhere;", displayName(item)));
     details.append(div("font-size:11px;color:#71717a;overflow-wrap:anywhere;margin-top:-6px;", item.name));
     const rows = [
-      ["Category", typeLabel(item.type, TYPE_LABELS)],
+      ["Category", isPackEntry(item) ? `${PACK_TYPE_LABELS[item.pack_type] || item.pack_type} pack` : typeLabel(item.type, TYPE_LABELS)],
       ["Kind", refmodKindLabel(item)],
       ["Tokens", formatTokens(item.tokens)],
       ["Canvas", formatCanvas(item.canvas)],
       ["File size", formatBytes(item.size)],
-      ["Mode", item.mode],
+      ["Mode", isPackEntry(item) ? "" : item.mode],
       ["Shared by", onServer() ? (item.mine ? "You" : item.uploader || "Anonymous") : ""],
       ["Status", onServer() ? statusLabel(item.status) : ""],
     ].filter(([, value]) => value);
@@ -260,7 +271,22 @@ export function openRefModsViewer({ onOpenStudio } = {}) {
     if (item.description) {
       details.append(div("font-size:11px;font-weight:800;color:#a1a1aa;margin-top:4px;", "DESCRIPTION"), div("font-size:12px;line-height:1.5;color:#e4e4e7;white-space:pre-wrap;", item.description));
     }
-    if (item.tags?.length) {
+    if (isPackEntry(item)) {
+      details.append(div("font-size:11px;font-weight:800;color:#a1a1aa;margin-top:4px;", "PARTS"));
+      for (const part of item.parts || []) {
+        const row = div("display:flex;flex-direction:column;gap:2px;font-size:12px;padding:5px 0;border-bottom:1px solid #27272a;");
+        row.append(
+          div("color:#f4f4f5;font-weight:700;", `${part.label || part.id} (${part.role})${part.default === false ? " · off by default" : ""}`),
+          div("color:#a1a1aa;", partSummary(part)),
+        );
+        if (part.description) row.append(div("color:#d4d4d8;line-height:1.4;", part.description));
+        details.append(row);
+      }
+      if (item.prompt_notes) {
+        details.append(div("font-size:11px;font-weight:800;color:#a1a1aa;margin-top:4px;", "PROMPT NOTES"), div("font-size:12px;line-height:1.5;color:#e4e4e7;white-space:pre-wrap;", item.prompt_notes));
+      }
+    }
+    if (item.tags?.length && !isPackEntry(item)) {
       const tags = div("display:flex;gap:5px;flex-wrap:wrap;");
       for (const tag of item.tags) tags.append(badge(tag, "#27272a", "#d4d4d8"));
       details.append(div("font-size:11px;font-weight:800;color:#a1a1aa;margin-top:4px;", "TAGS"), tags);
@@ -283,23 +309,39 @@ export function openRefModsViewer({ onOpenStudio } = {}) {
       return button;
     };
     const actions = div("display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;");
+    const noun = nounOf(item);
     if (onServer()) {
       const add = makeButton("Add to my library", "primary");
-      add.title = "Copy this RefMod and its picture into your models/refmods folder. Nothing of yours is replaced.";
+      add.title = `Copy this ${noun} and its picture into your models/refmods${isPackEntry(item) ? "/packs" : ""} folder. Nothing of yours is replaced.`;
       add.onclick = () => addFromServer(item, add);
       actions.append(add, copy);
-      if (item.mine) actions.append(dangerous("Remove from server", "Take this RefMod off the server. Copies other people already added stay with them.", () => removeFromServer(item)));
+      if (item.mine) actions.append(dangerous("Remove from server", `Take this ${noun} off the server. Copies other people already added stay with them.`, () => removeFromServer(item)));
       else {
         const report = makeButton("Report");
-        report.title = "Tell the owner of the server this RefMod should not be here. Enough reports hide it until the owner has looked.";
+        report.title = `Tell the owner of the server this ${noun} should not be here. Enough reports hide it until the owner has looked.`;
         report.onclick = () => reportToServer(item, report);
         actions.append(report);
       }
     } else {
       const share = makeButton("Share to server");
-      share.title = "Send this RefMod and its picture to the RefMod server so other people can add it.";
+      share.title = `Send this ${noun} and its picture to the RefMod server so other people can add it.`;
       share.onclick = () => shareToServer(item, share);
-      actions.append(share, copy, dangerous("Delete RefMod", "Permanently delete this RefMod from models/refmods.", () => deleteRefmod(item)));
+      actions.append(share, copy);
+      if (isPackEntry(item)) {
+        const exportButton = makeButton("Export for BExplains");
+        exportButton.title = "Save a copy the BExplains RefPacks nodes can load, in models/refpacks. Uses the GPU.";
+        exportButton.onclick = () => exportForBExplains(item, exportButton);
+        actions.append(exportButton);
+      }
+      if (isPackEntry(item) && onEditPack) {
+        const edit = makeButton("Edit RefPack");
+        edit.onclick = () => {
+          close();
+          onEditPack(item);
+        };
+        actions.append(edit);
+      }
+      actions.append(dangerous(`Delete ${noun}`, `Permanently delete this ${noun} from models/refmods.`, () => deleteRefmod(item)));
     }
     details.append(actions);
   };
@@ -320,8 +362,9 @@ export function openRefModsViewer({ onOpenStudio } = {}) {
     const { confirmed } = await openServerDialog({
       title: "Share with the server",
       message: [
-        `This sends "${prettyRefmodName(item.name)}" and its picture to the RefMod server, where anyone using it can see it and add it to their library, under the name of your account.`,
-        "Only share RefMods you made or have permission to share. The first RefMods from a new account are checked by the owner of the server before others see them.",
+        `This sends "${displayName(item)}" and its picture to the RefMod server, where anyone using it can see it and add it to their library, under the name of your account.`,
+        ...(isPackEntry(item) ? ["A RefPack is sent whole, with every part in it, also the parts that are switched off."] : []),
+        `Only share ${nounOf(item)}s you made or have permission to share. The first uploads from a new account are checked by the owner of the server before others see them.`,
       ],
       confirmLabel: "Share",
       requireSignIn: true,
@@ -334,19 +377,20 @@ export function openRefModsViewer({ onOpenStudio } = {}) {
 
   const reportToServer = async (item, button) => {
     const reason = await askReportReason({
-      title: "Report this RefMod",
-      message: [`Tell the owner of the server why "${prettyRefmodName(item.name)}" shared by ${item.uploader || "Anonymous"} should not be here.`],
+      title: `Report this ${nounOf(item)}`,
+      message: [`Tell the owner of the server why "${displayName(item)}" shared by ${item.uploader || "Anonymous"} should not be here.`],
+      noun: nounOf(item),
     });
     if (reason === null) return;
     await withServer(button, async () => {
-      await reportServerRefmod(item.id, reason);
+      await reportServerRefmod(item.id, reason, item.kind);
       toast("Thanks. Your report was sent to the owner of the server.");
       await load(true);
     });
   };
 
   const addFromServer = (item, button) => withServer(button, async () => {
-    const result = await addServerRefmod(item.id);
+    const result = await addServerRefmod(item.id, item.kind);
     refmodLibraryChanged();
     toast(addedMessage(result));
   });
@@ -355,7 +399,7 @@ export function openRefModsViewer({ onOpenStudio } = {}) {
     const { confirmed } = await confirmDestructiveAction({
       title: "Remove from the server?",
       message: [
-        `This takes "${prettyRefmodName(item.name)}" off the RefMod server so no one else can add it.`,
+        `This takes "${displayName(item)}" off the RefMod server so no one else can add it.`,
         "Copies other people already added stay with them. Your own copy is not touched.",
       ],
       details: [item.name],
@@ -363,29 +407,54 @@ export function openRefModsViewer({ onOpenStudio } = {}) {
     });
     if (!confirmed) return;
     try {
-      await removeServerRefmod(item.id);
+      await removeServerRefmod(item.id, item.kind);
     } catch (error) {
       toast(String(error?.message || error), true);
       return;
     }
     if (selectedKey === item.id) selectedKey = "";
-    toast(`Removed ${prettyRefmodName(item.name)} from the server.`);
+    toast(`Removed ${displayName(item)} from the server.`);
     await load(true);
   };
 
+  const exportForBExplains = async (item, button) => {
+    button.disabled = true;
+    const send = async (overwrite) => {
+      const response = await api.fetchApi("/vrgdg/refpack/export_bexplains", {
+        method: "POST", timeoutMs: null, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: item.name, overwrite }),
+      });
+      return response.json();
+    };
+    try {
+      let result = await send(false);
+      if (!result.ok && /already exists/.test(result.error || "")) {
+        if (!window.confirm(`${result.error}\n\nReplace it?`)) return;
+        result = await send(true);
+      }
+      if (!result.ok) throw new Error(result.error || "The export failed.");
+      toast(`Exported to models/refpacks/${result.file}`);
+    } catch (error) {
+      toast(String(error?.message || error), true);
+    } finally {
+      button.disabled = false;
+    }
+  };
+
   const deleteRefmod = async (item) => {
+    const noun = nounOf(item);
     const { confirmed } = await confirmDestructiveAction({
-      title: "Delete this RefMod?",
+      title: `Delete this ${noun}?`,
       message: [
-        `This permanently deletes the RefMod "${prettyRefmodName(item.name)}" and its picture from your models/refmods folder.`,
+        `This permanently deletes the ${noun} "${displayName(item)}" and its picture from your models/refmods folder.`,
         "This cannot be undone. Scenes and Reference Builder cards that use it will no longer find it.",
       ],
       details: [item.name],
-      confirmLabel: "Delete RefMod",
+      confirmLabel: `Delete ${noun}`,
     });
     if (!confirmed) return;
     try {
-      const response = await api.fetchApi("/vrgdg/refmod/delete", {
+      const response = await api.fetchApi(isPackEntry(item) ? "/vrgdg/refpack/delete" : "/vrgdg/refmod/delete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: item.name }),
@@ -398,7 +467,7 @@ export function openRefModsViewer({ onOpenStudio } = {}) {
     }
     refmodLibraryChanged();
     if (selectedKey === item.name) selectedKey = "";
-    toast(`Deleted ${prettyRefmodName(item.name)}`);
+    toast(`Deleted ${displayName(item)}`);
     await load(true);
   };
 
@@ -434,7 +503,7 @@ export function openRefModsViewer({ onOpenStudio } = {}) {
       grid.append(emptyMessage("Could not use the server", loadError, retryButtons()));
     } else if (!total) {
       grid.append(server
-        ? emptyMessage("Nothing shared yet", "Open My RefMods, pick a RefMod and choose Share to server. It shows up here for everyone using this server.")
+        ? emptyMessage("Nothing shared yet", "Open My RefMods, pick a RefMod or RefPack and choose Share to server. It shows up here for everyone using this server.")
         : emptyMessage("No RefMods yet", "RefMods you make in RefMods Studio are saved under models/refmods and show up here with their pictures.", studioPrompt()));
     } else if (!visible.length) {
       grid.append(emptyMessage("Nothing matches", view.query ? `No RefMod matches "${view.query}"${activeType ? " in this category" : ""}.` : "This category is empty."));
@@ -453,7 +522,7 @@ export function openRefModsViewer({ onOpenStudio } = {}) {
       if (wanted === "server") {
         const result = await loadServerLibrary();
         if (wanted !== source) return;
-        library = result.refmods || [];
+        library = serverLibraryEntries(result);
         serverUrl = result.url || "";
         serverAccount = result.account || "";
       } else {

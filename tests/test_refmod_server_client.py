@@ -1,6 +1,7 @@
 """The pack's side of the RefMod server: settings, signing in, listing, sharing, adding to the library, reporting and removing,
-against a stub server."""
+for RefMods and RefPacks, against a stub server."""
 
+import asyncio
 import email
 import hashlib
 import http.server
@@ -10,6 +11,7 @@ import json
 import sys
 import tempfile
 import threading
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -31,6 +33,7 @@ def _load():
 
 server = _load()
 library = sys.modules["vrgdg_srv_test.minimax.refmod_library"]
+packs = sys.modules["vrgdg_srv_test.minimax.refpack_library"]
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 40
 TOKEN = "token-from-the-server-0123456789"
 
@@ -48,6 +51,26 @@ def refmod_bytes(kind="video", concept="identity", seed=1):
 
 def id_of(data):
     return hashlib.sha256(data).hexdigest()[:24]
+
+
+def pack_bytes(name="Gabriel", pack_type="character", seed=1, labelled=True):
+    """A RefPack with a face and a voice. Without ``labelled`` it is a plain bundle, as Bundle Save makes."""
+    bundle = {"_format_version": 5, "kind": "bundle", "name": name,
+              "members": [{"kind": "image", "concept_type": "identity"}, {"kind": "audio", "concept_type": "voice"}]}
+    metadata = {"refmod_meta": json.dumps(bundle)}
+    if labelled:
+        metadata["vrgdg_refpack"] = json.dumps({
+            "format": "vrgdg.refpack", "version": 1, "name": name, "type": pack_type,
+            "parts": [{"id": "face", "role": "identity", "label": "Face", "members": [0]},
+                      {"id": "voice", "role": "voice", "label": "Voice", "default": False, "members": [1]}],
+        })
+    picture, sound = 24 * 4 * 6 * 2, 32 * 2 * 10 * 4
+    header = json.dumps({
+        "__metadata__": metadata,
+        "ref_0": {"dtype": "F16", "shape": [1, 24, 1, 4, 6], "data_offsets": [0, picture]},
+        "ref_1": {"dtype": "F32", "shape": [1, 32, 2, 10], "data_offsets": [picture, picture + sound]},
+    }).encode()
+    return len(header).to_bytes(8, "little") + header + bytes([seed]) + b"\0" * (picture + sound - 1)
 
 
 class StubServer(http.server.ThreadingHTTPServer):
@@ -110,6 +133,7 @@ class ClientTestCase(unittest.TestCase):
             mock.patch.object(server, "_settings_path", lambda: str(self.tmp / "refmod_server.json")),
             mock.patch.object(server, "_refmod_dirs", lambda: [str(self.library_root)]),
             mock.patch.object(library, "_refmod_dirs", lambda: [str(self.library_root)]),
+            mock.patch.object(packs, "_refmod_dirs", lambda: [str(self.library_root)]),
             mock.patch.dict("os.environ", {"H3_REFMOD_SERVER": ""}),
         ]
         for patch in patches:
@@ -137,6 +161,32 @@ class ClientTestCase(unittest.TestCase):
         self.stub.routes[("GET", f"/api/v1/refmods/{refmod_id}/file")] = (200, "application/octet-stream", data)
         self.stub.routes[("GET", f"/api/v1/refmods/{refmod_id}/preview")] = (200, "image/png", PNG)
         return refmod_id
+
+    def shared_pack(self, data, **overrides):
+        """What the server says about a RefPack, and the routes that serve it."""
+        pack_id = id_of(data)
+        meta = {"id": pack_id, "type": "character", "pack_type": "character", "kind": "pack", "stem": "Gabriel",
+                "name": "character/Gabriel", "has_preview": True, "uploader": "Robin"}
+        meta.update(overrides)
+        self.stub.json_route("GET", f"/api/v1/refpacks/{pack_id}", {"ok": True, "refpack": meta})
+        self.stub.routes[("GET", f"/api/v1/refpacks/{pack_id}/file")] = (200, "application/octet-stream", data)
+        self.stub.routes[("GET", f"/api/v1/refpacks/{pack_id}/preview")] = (200, "image/png", PNG)
+        return pack_id
+
+    def save_local(self, name, data, preview=None):
+        path = self.library_root / (name + ".safetensors")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        if preview:
+            path.with_name(path.stem + ".preview.png").write_bytes(preview)
+        return path
+
+    def multipart(self, request):
+        message = email.message_from_bytes(b"Content-Type: " + request["headers"]["Content-Type"].encode() + b"\r\n\r\n" + request["body"])
+        return {part.get_param("name", header="content-disposition"): part.get_payload(decode=True) for part in message.get_payload()}
+
+    def files_in_library(self):
+        return sorted(path.relative_to(self.library_root).as_posix() for path in self.library_root.rglob("*") if path.is_file())
 
     def bearer(self, request):
         return request["headers"].get("Authorization")
@@ -428,6 +478,198 @@ class UploadTests(ClientTestCase):
         self.assertEqual(self.bearer(request), "Bearer " + TOKEN)
         with self.assertRaises(ValueError):
             server.report_server_refmod("../x", "no")
+
+
+class PackListingTests(ClientTestCase):
+    def test_the_library_lists_refmods_and_refpacks(self):
+        self.stub.json_route("GET", "/api/v1/refmods", {"ok": True, "refmods": [{"id": "a" * 24}], "types": []})
+        self.stub.json_route("GET", "/api/v1/refpacks", {"ok": True, "refpacks": [{"id": "b" * 24, "kind": "pack"}], "types": []})
+        result = server.list_server_refmods()
+        self.assertEqual(([item["id"] for item in result["refmods"]], [item["id"] for item in result["refpacks"]]), (["a" * 24], ["b" * 24]))
+        self.assertEqual([request["path"].split("?")[0] for request in self.stub.seen], ["/api/v1/refmods", "/api/v1/refpacks"])
+        self.assertTrue(all("limit=" in request["path"] and self.bearer(request) == "Bearer " + TOKEN for request in self.stub.seen))
+
+    def test_a_server_from_before_refpacks_still_lists_its_refmods(self):
+        self.stub.json_route("GET", "/api/v1/refmods", {"ok": True, "refmods": [{"id": "a" * 24}], "types": []})
+        self.stub.routes[("GET", "/api/v1/refpacks")] = (404, "text/plain", b"")
+        result = server.list_server_refmods()
+        self.assertEqual((len(result["refmods"]), result["refpacks"]), (1, []))
+
+    def test_any_other_failure_listing_packs_is_not_hidden(self):
+        self.stub.json_route("GET", "/api/v1/refmods", {"ok": True, "refmods": [], "types": []})
+        self.stub.json_route("GET", "/api/v1/refpacks", {"ok": False, "error": "Disk trouble."}, status=500)
+        with self.assertRaises(server.ServerError) as caught:
+            server.list_server_refmods()
+        self.assertEqual((str(caught.exception), caught.exception.status), ("Disk trouble.", 502))
+
+    def test_a_pack_preview_comes_from_the_pack_address(self):
+        pack_id = "b" * 24
+        self.stub.routes[("GET", f"/api/v1/refpacks/{pack_id}/preview")] = (200, "image/png", PNG)
+        self.assertEqual(server.server_preview(pack_id, "pack"), PNG)
+        with self.assertRaises(server.ServerError):
+            server.server_preview(pack_id)  # there is no RefMod with this id
+        with self.assertRaises(ValueError):
+            server.server_preview("../x", "pack")
+
+
+class PackDownloadTests(ClientTestCase):
+    def test_a_shared_pack_is_added_under_its_type_with_its_preview(self):
+        data = pack_bytes()
+        pack_id = self.shared_pack(data)
+        result = server.download_refmod(pack_id, "pack")
+        self.assertEqual(result, {"name": "packs/character/Gabriel", "already": False, "renamed": False})
+        self.assertEqual((self.library_root / "packs" / "character" / "Gabriel.safetensors").read_bytes(), data)
+        self.assertEqual(self.files_in_library(), ["packs/character/Gabriel.preview.png", "packs/character/Gabriel.safetensors"])
+        self.assertEqual([entry["name"] for entry in packs.list_packs()], ["packs/character/Gabriel"])
+        self.assertTrue(all(request["path"].startswith("/api/v1/refpacks/") for request in self.stub.seen))
+        self.assertTrue(all(self.bearer(request) == "Bearer " + TOKEN for request in self.stub.seen))
+
+    def test_an_identical_pack_anywhere_in_the_library_is_already_there(self):
+        data = pack_bytes()
+        pack_id = self.shared_pack(data)
+        self.save_local("packs/character/My own name", data)
+        self.assertEqual(server.download_refmod(pack_id, "pack"), {"name": "packs/character/My own name", "already": True, "renamed": False})
+        self.assertEqual(self.files_in_library(), ["packs/character/My own name.safetensors"])
+
+    def test_a_taken_name_is_never_overwritten(self):
+        mine = pack_bytes(seed=1)
+        self.save_local("packs/character/Gabriel", mine, preview=PNG + b"mine")
+        self.save_local("packs/character/Gabriel (2)", pack_bytes(seed=3))
+        theirs = pack_bytes(seed=2)
+        result = server.download_refmod(self.shared_pack(theirs), "pack")
+        self.assertEqual(result, {"name": "packs/character/Gabriel (3)", "already": False, "renamed": True})
+        folder = self.library_root / "packs" / "character"
+        self.assertEqual((folder / "Gabriel.safetensors").read_bytes(), mine)
+        self.assertEqual((folder / "Gabriel.preview.png").read_bytes(), PNG + b"mine")
+        self.assertEqual((folder / "Gabriel (3).safetensors").read_bytes(), theirs)
+
+    def test_a_name_taken_in_another_refmod_folder_is_not_hidden_behind(self):
+        other = self.tmp / "more_refmods"
+        (other / "packs" / "character").mkdir(parents=True)
+        (other / "packs" / "character" / "Gabriel.safetensors").write_bytes(pack_bytes(seed=1))
+        both = lambda: [str(self.library_root), str(other)]
+        with mock.patch.object(server, "_refmod_dirs", both), mock.patch.object(packs, "_refmod_dirs", both):
+            result = server.download_refmod(self.shared_pack(pack_bytes(seed=2)), "pack")
+        self.assertEqual(result["name"], "packs/character/Gabriel (2)")
+
+    def test_names_from_the_server_cannot_leave_the_library_and_the_type_is_the_files(self):
+        pack_id = self.shared_pack(pack_bytes(pack_type="location"), type="../../outside", pack_type="../..", stem="..\\..\\evil/../name")
+        result = server.download_refmod(pack_id, "pack")
+        self.assertTrue(result["name"].startswith("packs/location/"), result)
+        saved = Path(str(self.library_root / result["name"]) + ".safetensors")
+        self.assertTrue(saved.is_file(), result)
+        self.assertEqual(saved.resolve().parent, (self.library_root / "packs" / "location").resolve())
+        self.assertEqual(sorted(path.name for path in self.tmp.iterdir()), ["refmod_server.json", "refmods"])
+
+    def test_a_file_that_does_not_match_its_id_is_refused(self):
+        pack_id = self.shared_pack(pack_bytes())
+        self.stub.routes[("GET", f"/api/v1/refpacks/{pack_id}/file")] = (200, "application/octet-stream", pack_bytes(seed=9))
+        with self.assertRaises(server.ServerError) as caught:
+            server.download_refmod(pack_id, "pack")
+        self.assertIn("damaged", str(caught.exception))
+        self.assertEqual(list(self.library_root.rglob("*")), [])
+
+    def test_a_file_that_is_not_a_pack_leaves_nothing_behind(self):
+        list_header = json.dumps([1, 2]).encode()
+        for data in (b"", b"abc", b"this is not a safetensors file at all", refmod_bytes(),
+                     len(list_header).to_bytes(8, "little") + list_header):
+            with self.assertRaises(server.ServerError) as caught:
+                server.download_refmod(self.shared_pack(data), "pack")
+            self.assertIn("not a RefPack", str(caught.exception))
+        self.assertEqual(list(self.library_root.rglob("*")), [])
+
+    def test_a_missing_preview_does_not_stop_the_download(self):
+        pack_id = self.shared_pack(pack_bytes())
+        self.stub.routes[("GET", f"/api/v1/refpacks/{pack_id}/preview")] = (404, "application/json", b'{"ok": false, "error": "No preview."}')
+        self.assertEqual(server.download_refmod(pack_id, "pack")["name"], "packs/character/Gabriel")
+        self.assertEqual(self.files_in_library(), ["packs/character/Gabriel.safetensors"])
+
+
+class PackSharingTests(ClientTestCase):
+    def test_a_pack_is_sent_to_the_pack_address_with_its_preview(self):
+        data = pack_bytes()
+        self.save_local("packs/character/Gabriel", data, preview=PNG)
+        self.stub.json_route("POST", "/api/v1/refpacks", {"ok": True, "duplicate": False, "replaced": True, "status": "pending", "refpack": {"id": id_of(data)}}, status=201)
+        result = server.upload_refmod("packs/character/Gabriel")
+        self.assertEqual(result, {"refpack": {"id": id_of(data)}, "duplicate": False, "replaced": True, "status": "pending"})
+        self.assertEqual([request["path"] for request in self.stub.seen], ["/api/v1/refpacks"])
+        self.assertEqual(self.bearer(self.stub.seen[-1]), "Bearer " + TOKEN)
+        parts = self.multipart(self.stub.seen[-1])
+        self.assertEqual((parts["file"], parts["preview"], parts["name"]), (data, PNG, b"character/Gabriel"))
+
+    def test_a_bundle_without_pack_information_is_not_sent_and_says_why(self):
+        self.save_local("identity/saved bundle", pack_bytes(labelled=False))
+        with self.assertRaises(ValueError) as caught:
+            server.upload_refmod("identity/saved bundle")
+        self.assertIn("without RefPack information", str(caught.exception))
+        self.assertEqual(self.stub.seen, [])
+
+    def test_a_pack_that_is_too_large_is_not_sent(self):
+        self.save_local("packs/character/Gabriel", pack_bytes())
+        with mock.patch.object(server, "MAX_PACK_UPLOAD_BYTES", 100), self.assertRaises(ValueError):
+            server.upload_refmod("packs/character/Gabriel")
+        self.assertEqual(self.stub.seen, [])
+
+    def test_a_server_from_before_refpacks_says_so(self):
+        self.save_local("packs/character/Gabriel", pack_bytes())
+        self.stub.routes[("POST", "/api/v1/refpacks")] = (404, "text/plain", b"")
+        with self.assertRaises(server.ServerError) as caught:
+            server.upload_refmod("packs/character/Gabriel")
+        self.assertEqual((str(caught.exception), caught.exception.status), ("This server does not take RefPacks yet.", 404))
+
+    def test_removing_and_reporting_go_to_the_address_of_the_kind(self):
+        item = "c" * 24
+        for shelf in ("refmods", "refpacks"):
+            self.stub.json_route("DELETE", f"/api/v1/{shelf}/{item}", {"ok": True, "id": item})
+            self.stub.json_route("POST", f"/api/v1/{shelf}/{item}/report", {"ok": True})
+        for kind, shelf in (("pack", "refpacks"), ("", "refmods"), (None, "refmods"), ("video", "refmods"), ("../x", "refmods")):
+            self.assertEqual(server.delete_server_refmod(item, kind), {"id": item})
+            self.assertEqual(self.stub.seen[-1]["path"], f"/api/v1/{shelf}/{item}")
+            self.assertEqual(server.report_server_refmod(item, "no", kind), {"id": item})
+            self.assertEqual(self.stub.seen[-1]["path"], f"/api/v1/{shelf}/{item}/report")
+        with self.assertRaises(ValueError):
+            server.delete_server_refmod("../x", "pack")
+
+
+class _Request:
+    def __init__(self, payload=None, query=None):
+        self.payload, self.query = payload, query or {}
+
+    async def json(self):
+        return self.payload
+
+
+class RouteTests(unittest.TestCase):
+    """The Viewer's routes hand ``kind`` on to the client."""
+
+    def setUp(self):
+        self.handlers = {}
+
+        def register(method):
+            return lambda path: lambda handler: self.handlers.setdefault((method, path), handler)
+
+        routes = types.SimpleNamespace(get=register("GET"), post=register("POST"))
+        fake = types.ModuleType("server")
+        fake.PromptServer = types.SimpleNamespace(instance=types.SimpleNamespace(routes=routes))
+        with mock.patch.dict(sys.modules, {"server": fake}):
+            server._register_routes()
+
+    def call(self, method, route, **request):
+        return asyncio.run(self.handlers[(method, "/vrgdg/refmod/server/" + route)](_Request(**request)))
+
+    def test_kind_reaches_the_client(self):
+        item = "e" * 24
+        with mock.patch.object(server, "server_preview", return_value=PNG) as preview:
+            self.assertEqual(self.call("GET", "preview", query={"id": item, "kind": "pack"}).body, PNG)
+            preview.assert_called_once_with(item, "pack")
+        for route, function, expected in (
+                ("download", "download_refmod", (item, "pack")),
+                ("delete", "delete_server_refmod", (item, "pack")),
+                ("report", "report_server_refmod", (item, "why", "pack"))):
+            with mock.patch.object(server, function, return_value={"id": item}) as work:
+                response = self.call("POST", route, payload={"id": item, "kind": "pack", "reason": "why"})
+                self.assertEqual(json.loads(response.body), {"ok": True, "id": item}, route)
+                work.assert_called_once_with(*expected)
 
 
 if __name__ == "__main__":

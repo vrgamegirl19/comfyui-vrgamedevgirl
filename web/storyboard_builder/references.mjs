@@ -78,15 +78,19 @@ export function readStoryboardImageFile(file) {
   });
 }
 
-// Labels a scene's RefMod cards would get at render time ("card id" -> "<Video 1>"). Cards come from the scene itself,
-// clothing that follows a character from the whole catalog. A preview: the Video Builder works them out again to render.
-export function storyboardRefmodLabels(scene, catalogSubjects = []) {
+// The references a scene's RefMod cards would send at render time, labelled. Cards come from the scene itself, clothing
+// that follows a character from the whole catalog. A preview: the Video Builder works them out again to render. A pack
+// card gives one reference per part, and the scene audio is <Audio 1>, so a voice part is numbered after it.
+export function storyboardRefmodItems(scene, catalogSubjects = []) {
   const subjects = Array.isArray(scene?.subject_refs) ? scene.subject_refs : [];
   const location = scene?.location_ref && typeof scene.location_ref === "object" ? scene.location_ref : null;
   const items = composeRefmodItems(scene?.no_character_present ? [] : subjects, [], location, [...subjects, ...catalogSubjects]);
-  const labels = new Map();
-  for (const item of assignLabels(items)) if (item.label) labels.set(item.card_id, item.label);
-  return labels;
+  return assignLabels(items, false, true).filter((item) => item.label);
+}
+
+// "card id" -> "<Video 1>". A pack's other parts are listed under "card id#part id".
+export function storyboardRefmodLabels(scene, catalogSubjects = []) {
+  return new Map(storyboardRefmodItems(scene, catalogSubjects).map((item) => [item.card_id, item.label]));
 }
 
 export function referenceChipHtml(ref, fallbackLabel = "Reference", refmodLabel = "") {

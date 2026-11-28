@@ -30,6 +30,7 @@ import {
 } from "./prompt_text.mjs";
 import { castWallText, stripCastLeaks } from "./cast_guard.mjs";
 import { normalizeFluxReferenceBuilder } from "./reference_data.mjs";
+import { packBlock, subjectLabelsLine, wardrobeBlock } from "./reference_prompting.mjs";
 import { attachRefmodLabels, enforceCastLabels } from "./refmod_labels.mjs";
 import { mediaPathKey } from "./timeline_state.mjs";
 
@@ -714,7 +715,7 @@ export function createMiniMaxPrompt({
   miniMaxH3FrameContinuityPromptEnabled, miniMaxH3ModeForSegment, miniMaxH3SceneImageIsPromptInspiration,
   miniMaxH3SceneImageUseForSegment, miniMaxH3SettingsForSegment,
   miniMaxH3StartFrameCharacterInfluenceForSegment, miniMaxH3SubjectLabelMapForSegment,
-  miniMaxH3VocalCueMapText, miniMaxOrderedImageReferenceItemsForSegment,
+  miniMaxH3VocalCueMapText, miniMaxOrderedImageReferenceItemsForSegment, miniMaxRefmodItemsForSegment,
   miniMaxReferenceBuilderImagePathsForSegment, miniMaxReferencePurposeText, normalizeLyricCueMapForSegment,
   previousAutoChainSourceSegment, sceneDisplayName, sceneVideoConceptPromptText, segmentImageSource,
   segmentIndexInfo, segmentMappedLocationText, segmentMappedSubjectText, sceneCastGuardForSegment, selectedCastCoverageContract,
@@ -1431,22 +1432,12 @@ export function createMiniMaxPrompt({
           .map((item) => [item.label, item]),
       ).values());
       if (accessoryEntries.length) {
-        const mainLabel = subjectLabelEntries[0]?.label || "the main character";
-        parts.push([
-          "WARDROBE, OBJECTS AND PROPS — MANDATORY: These labels are things, not people. Never give one a face, a pose, an action, dialogue or a will of its own, and never list one among the people in a shot. The name in parentheses says what each thing is: use it as exactly that kind of thing, the way it is normally worn, held, used or placed.",
-          ...accessoryEntries.map((item) => {
-            const label = `${item.label} (${item.name || "reference"})`;
-            if (item.kind === "clothing") {
-              const wearer = subjectLabelEntries.find((entry) => item.wears && entry.cardId === item.wears)?.label || mainLabel;
-              return `- ${label} is clothing worn by ${wearer}: write ${wearer} wearing it in every shot where ${wearer} appears.`;
-            }
-            const thing = item.name || "item";
-            if (item.referenceType === "vehicle") return `- ${label} is a vehicle (${thing}): show ${mainLabel} driving it, or standing in front of or beside it.`;
-            if (item.referenceType === "prop") return `- ${label} is a prop (${thing}) that is part of the set: place it where it naturally belongs in the scene and stage the action around it. Nobody needs to hold it, and it stays where it is unless a person moves it.`;
-            const user = subjectLabelEntries.find((entry) => item.wears && entry.cardId === item.wears)?.label || mainLabel;
-            return `- ${label} is an object (${thing}) used by ${user}: show ${user} holding and using it the way it is normally used, in the shots where ${user} appears.`;
-          }),
-        ].join("\n"));
+        parts.push(wardrobeBlock(
+          accessoryEntries.map((item) => ({
+            label: item.label, name: item.name, kind: item.kind, reference_type: item.referenceType, wears: item.wears,
+          })),
+          subjectLabelEntries.map((item) => ({ label: item.label, card_id: item.cardId })),
+        ));
       }
       if (subjectLabelEntries.length > 1) {
         parts.push(
@@ -1454,6 +1445,11 @@ export function createMiniMaxPrompt({
           + "Do not describe one subject only as a passive object of the other's action. Keep each subject's action tied to their label so the viewer can follow who does what and when."
         );
       }
+    }
+    // A RefPack's parts, and style references, are each used in their own way. The pack's author may add instructions.
+    if (isRefmodPipelineActive()) {
+      const packText = packBlock(refmodSceneItems(segment, mode), !nativeAudio);
+      if (packText) parts.push(packText);
     }
     const framingLines = miniMaxH3PerShotFramingLines(segment, shotPlan, Boolean(options.frameContinuityPrompt));
     if (framingLines.length) parts.push(...framingLines);
@@ -1523,7 +1519,11 @@ export function createMiniMaxPrompt({
     const referenceLabels = referenceAssignments
       .map((line) => String(line || "").split(":")[0].trim())
       .filter(Boolean);
-    if (referenceLabels.length) {
+    if (referenceLabels.length && isRefmodPipelineActive()) {
+      // A RefMod's real label depends on what it holds, so the writer only gets the subject labels.
+      const labels = Array.from(new Set(Array.from(subjectLabelMap.values()).map((item) => item.label).filter(Boolean)));
+      if (labels.length) parts.push(subjectLabelsLine(labels));
+    } else if (referenceLabels.length) {
       parts.push(`Renderer picture assignments for planning only:\n${referenceAssignments.join("\n")}`);
       parts.push(`Available renderer reference labels: ${referenceLabels.join(", ")}. Use every selected subject label required by the selected-cast coverage and per-shot rotation contract; other labels need only be mentioned when useful. Do not define labels in the shot text.`);
     }
@@ -1947,11 +1947,13 @@ export function createMiniMaxPrompt({
     const person = mainLabel || "the main character";
     if (refmod.category === "clothing") {
       const wearer = wearerLabel || "the character";
+    // With several outfits on one person, each is worn only in some shots.
+    const several = pictureItems.filter((other) => other?.refmod?.category === "clothing" && other.refmod.wears === refmod.wears).length > 1;
       return {
         role: "clothing",
         wearerLabel,
-        definition: `${subjectLabel} is the clothing "${name}" shown in ${pictureLabel}, worn by ${wearer}. It is an outfit, not a person: write ${wearer} wearing it. Never give it a face, a pose, an action, dialogue or a place of its own in the scene.${detailText}`,
-        retention: `${subjectLabel} (worn by ${wearer} in ${shotList || "[Shot 1]"}): fully_preserved - the garments, fabrics, colours and fit remain consistent while ${wearer} wears them.`,
+        definition: `${subjectLabel} is the clothing "${name}" shown in ${pictureLabel}, worn by ${wearer}. It is an outfit, not a person: write ${wearer} wearing it${several ? " only in the shots where the scene directions call for this outfit" : ""}. Never give it a face, a pose, an action, dialogue or a place of its own in the scene.${detailText}`,
+        retention: `${subjectLabel} (worn by ${wearer} ${several ? "in the shots that show it" : `in ${shotList || "[Shot 1]"}`}): fully_preserved - the garments, fabrics, colours and fit remain consistent while ${wearer} wears them.`,
       };
     }
     const type = String(refmod.reference_type || "").toLowerCase();
@@ -2473,10 +2475,16 @@ export function createMiniMaxPrompt({
     return normalizeMiniMaxH3Pipeline(state.miniMaxH3Settings?.pipeline) === "refmod";
   }
 
+  // Every reference of the scene in render order, including a pack's movement and voice, which the writer is not given
+  // as subjects but whose labels still have to reach the prompt.
+  function refmodSceneItems(segment, mode) {
+    if (typeof miniMaxRefmodItemsForSegment === "function") return miniMaxRefmodItemsForSegment(segment);
+    return miniMaxOrderedImageReferenceItemsForSegment(segment, mode).map((item) => item.refmod).filter(Boolean);
+  }
+
   function relabelRefmodPrompt(segment, mode, text) {
     if (!isRefmodPipelineActive()) return text;
-    const items = miniMaxOrderedImageReferenceItemsForSegment(segment, mode).map((item) => item.refmod).filter(Boolean);
-    return attachRefmodLabels(text, items);
+    return attachRefmodLabels(text, refmodSceneItems(segment, mode));
   }
 
   // In the RefMod pipeline the labels are attached to the writer's <Subject n> tags, so a shot that names a person without
@@ -2970,10 +2978,12 @@ export function createMiniMaxPrompt({
     // shot. A RefMod the shots never name (clothing, background, style) gets one short sentence. Both are reserved here,
     // so the writer is given room and the finished prompt stays under the limit.
     const refmodReserve = isRefmodPipelineActive()
-      ? miniMaxOrderedImageReferenceItemsForSegment(segment, normalizedMode).map((item) => item.refmod).filter(Boolean)
+      ? refmodSceneItems(segment, normalizedMode)
         .reduce((total, item) => total + ((item.category === "character" || item.category === "extra")
           ? (item.label.length + 1) * shotCount
-          : item.label.length + 47), 0)
+          : item.label.length + 47)
+          // A pack part with several pictures gets one more sentence naming them.
+          + ((item.labels?.length || 1) > 1 ? item.labels.join(", ").length + item.name.length + 20 : 0), 0)
       : 0;
     const characterBindingReserve = normalizedMode === "image_reference_to_video" && !state.useStructuredOutputs && !isRefmodPipelineActive()
       ? miniMaxH3CharacterReferenceBindings("", miniMaxH3CombinedSubjectPlan(segment, normalizedMode).subjects, true).length + 2 : 0;

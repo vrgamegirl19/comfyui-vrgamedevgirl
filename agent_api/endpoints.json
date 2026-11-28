@@ -714,7 +714,7 @@
     },
     {
       "body_keys": [],
-      "description": "Create or update a location (name, description, trigger phrase, optional `image`). Fields that are not sent keep their saved value. `source: \"refmod\"` with `refmod: {\"name\", \"strength\"}` binds a saved RefMod from GET /refmods, as on a character.",
+      "description": "Create or update a location (name, description, trigger phrase, optional `image`). Fields that are not sent keep their saved value. `source: \"refmod\"` with `refmod: {\"name\", \"strength\", \"parts\"}` binds a saved RefMod or RefPack, as on a character.",
       "if_match": true,
       "job": false,
       "method": "PUT",
@@ -754,7 +754,7 @@
     },
     {
       "body_keys": [],
-      "description": "Create or update a character (name, description, `reference_type`, voice, trigger phrase, `image`). To render with a saved RefMod, send `source: \"refmod\"` and `refmod: {\"name\": \"vehicle/C8_Corvette\", \"strength\": 1}` (a name from GET /refmods, strength 0 to 1, default 1): the folder, type, kind, tokens and frames are read from the RefMod file, and an unknown name is a 400. `source: \"image\"` takes the RefMod off again. In Speaking mode also accepts `elevenlabs_voice`: {enabled: boolean, voice_id: string, name: string}. Enabled assignments require a voice ID and a primary character reference. Also accepts elevenlabs_voice_design editing fields: user_input, voice_description, preview_text, voice_name, model_id. Only durable draft fields are stored; preview audio and temporary IDs are discarded. Preserves existing voice and design fields when omitted; supports If-Match.",
+      "description": "Create or update a character (name, description, `reference_type`, voice, trigger phrase, `image`). To render with a saved RefMod, send `source: \"refmod\"` and `refmod: {\"name\": \"vehicle/C8_Corvette\", \"strength\": 1}` (a name from GET /refmods, strength 0 to 1, default 1): the folder, type, kind, tokens and frames are read from the RefMod file, and an unknown name is a 400. A RefPack name from GET /refpacks binds the same way, and `refmod.parts` (part ids) says which parts the card uses (the pack's defaults when left out); a new card takes the pack's `reference_type`. `source: \"image\"` takes the RefMod off again. In Speaking mode also accepts `elevenlabs_voice`: {enabled: boolean, voice_id: string, name: string}. Enabled assignments require a voice ID and a primary character reference. Also accepts elevenlabs_voice_design editing fields: user_input, voice_description, preview_text, voice_name, model_id. Only durable draft fields are stored; preview audio and temporary IDs are discarded. Preserves existing voice and design fields when omitted; supports If-Match.",
       "if_match": true,
       "job": false,
       "method": "PUT",
@@ -993,7 +993,7 @@
     },
     {
       "body_keys": [],
-      "description": "What the Video Builder's Choose MiniMax References button shows for a scene: `available` (every character, extra, location and ingredients sheet with an image, each with its `key`, whether the scene mapping already picks it, and its `image_number` when selected), `selected` (the order sent to MiniMax), `custom` (chosen by hand or following the scene mappings), `automatic_keys` and the `limits` (`max_choices` is 8: a scene sends at most 8 references, and the scene image used as Image 1 is a ninth image) and `over_limit_by` (how many mapped references the render leaves out). `pipeline` says which view you got: `standard` (the view above) or, when the MiniMax H3 project renders with RefMods, `refmod`: `items` in render order, each with its prompt `label` (`<Video N>`, `<Picture N>`, `<Audio N>`), card, `category`, `reference_type` (props included), `strength`, `tokens` and `source` (`refmod` name, `found`, `kind`, `frames`, `canvas`, read from the RefMod file like the render), `labels`, `tokens` (`total`, `limit`, `over_limit`, `imbalance`), `warnings` and `editable: false`.",
+      "description": "What the Video Builder's Choose MiniMax References button shows for a scene: `available` (every character, extra, location and ingredients sheet with an image, each with its `key`, whether the scene mapping already picks it, and its `image_number` when selected), `selected` (the order sent to MiniMax), `custom` (chosen by hand or following the scene mappings), `automatic_keys` and the `limits` (`max_choices` is 8: a scene sends at most 8 references, and the scene image used as Image 1 is a ninth image) and `over_limit_by` (how many mapped references the render leaves out). `pipeline` says which view you got: `standard` (the view above) or, when the MiniMax H3 project renders with RefMods, `refmod`: `items` in render order, each with its prompt `label` (`<Video N>`, `<Picture N>`, `<Audio N>`), card, `category`, `reference_type` (props included), `strength`, `tokens` and `source` (`refmod` name, `found`, `kind`, `frames`, `canvas`, read from the RefMod file like the render), `labels`, `tokens` (`total`, `limit`, `over_limit`, `imbalance`), `warnings` and `editable: false`. A RefPack gives one item per part, with `labels` (one per picture), `parts` and `source.type` `refpack`; the scene then also has `refpacks` (each pack card with `parts_on`, every part and a `prompt_guide` written with this scene's labels) and `scene_pack_parts`. The scene audio is `<Audio 1>`, so a pack's voice is `<Audio 2>` or later.",
       "if_match": false,
       "job": false,
       "method": "GET",
@@ -1007,9 +1007,10 @@
     {
       "body_keys": [
         "automatic",
-        "keys"
+        "keys",
+        "pack_parts"
       ],
-      "description": "Choose the ordered MiniMax references for a scene: `keys` is the list from `available` (for example `[\"subject:ava\", \"location:roof\", \"location:alley\"]`, several locations are allowed), or `automatic: true` to follow the scene mappings again. Unknown or repeated keys and too many keys are refused with the allowed keys listed. In a RefMod project the render ignores this order, so the call returns 422 NOT_SUPPORTED_FOR_MODE and saves nothing; change the scene's references with PUT /references/scene-mapping instead. _(If-Match)_",
+      "description": "Choose the ordered MiniMax references for a scene: `keys` is the list from `available` (for example `[\"subject:ava\", \"location:roof\", \"location:alley\"]`, several locations are allowed), or `automatic: true` to follow the scene mappings again. Unknown or repeated keys and too many keys are refused with the allowed keys listed. In a RefMod project the render ignores this order, so the call returns 422 NOT_SUPPORTED_FOR_MODE and saves nothing; change the scene's references with PUT /references/scene-mapping instead. A RefMod project does take `pack_parts` here: `{\"pack_parts\": {\"<card id>\": [\"face\", \"voice\"]}}` chooses what that RefPack card sends in this scene (`null` removes the scene's choice) and answers with the RefMod view. _(If-Match)_",
       "if_match": true,
       "job": false,
       "method": "PUT",
@@ -1327,6 +1328,78 @@
       "job": false,
       "method": "GET",
       "path": "/projects/{pid}/summary",
+      "path_params": [
+        "pid"
+      ],
+      "query": []
+    },
+    {
+      "body_keys": [],
+      "description": "The Thumbnail dialog's settings (`thumbnail`: the picture, whether it becomes the first frame, the intro video, the engine, title, style notes, prompt and history), the `engines` with what each one needs, the overlay colors and positions, and the pictures in the project's thumbnail folder (`files`).",
+      "if_match": false,
+      "job": false,
+      "method": "GET",
+      "path": "/projects/{pid}/thumbnail",
+      "path_params": [
+        "pid"
+      ],
+      "query": []
+    },
+    {
+      "body_keys": [],
+      "description": "Change thumbnail settings: `enabled` (make the picture the first frame of a full stitch), `image_path` (a picture in the project's thumbnail folder), `video_intro_path` (your own intro video, which also switches it on; empty switches it off), `video_intro_enabled`, `engine`, `title`, `style_notes`, `prompt`, `overlay` (`color`, `position`, `strength`) and `api_image` (`model`).",
+      "if_match": false,
+      "job": false,
+      "method": "PATCH",
+      "path": "/projects/{pid}/thumbnail",
+      "path_params": [
+        "pid"
+      ],
+      "query": []
+    },
+    {
+      "body_keys": [],
+      "description": "Choose the picture the thumbnail is made from: one frame of a scene's video, or its image when it has no video. Send `scene_id` with `seconds` into that scene, or `time` in seconds on the timeline.",
+      "if_match": false,
+      "job": false,
+      "method": "POST",
+      "path": "/projects/{pid}/thumbnail/frame",
+      "path_params": [
+        "pid"
+      ],
+      "query": []
+    },
+    {
+      "body_keys": [],
+      "description": "Make the thumbnail from the chosen frame, as a job, and select it. `engine` is `overlay`, `qwen_image_edit`, `nano_banana`, `api_image`, `browser_flow`, `browser_gpt` or `browser_meta`; also `title`, `style_notes`, `prompt`, `overlay`, `api_image` and `timeout_seconds`. Anything not sent comes from the saved settings. Every engine but `overlay` needs a prompt. It does not switch `enabled` on: PATCH it when the picture is good.",
+      "if_match": false,
+      "job": true,
+      "method": "POST",
+      "path": "/projects/{pid}/thumbnail/generate",
+      "path_params": [
+        "pid"
+      ],
+      "query": []
+    },
+    {
+      "body_keys": [],
+      "description": "Use your own thumbnail picture: `source_path` (a picture file) or `image_data` (base64). It is copied into the project, becomes the thumbnail and switches it on.",
+      "if_match": false,
+      "job": false,
+      "method": "POST",
+      "path": "/projects/{pid}/thumbnail/picture",
+      "path_params": [
+        "pid"
+      ],
+      "query": []
+    },
+    {
+      "body_keys": [],
+      "description": "Have the project's LLM look at the chosen frame and write the thumbnail prompt, as a job. Optional `engine`, `title`, `style_notes` and `temperature`. Not needed for the `overlay` engine.",
+      "if_match": false,
+      "job": true,
+      "method": "POST",
+      "path": "/projects/{pid}/thumbnail/prompt",
       "path_params": [
         "pid"
       ],
@@ -2050,11 +2123,12 @@
       "body_keys": [
         "audio",
         "audio_path",
+        "intro",
         "output_prefix",
         "overlays",
         "scene_ids"
       ],
-      "description": "Join the scenes' videos into one video (`output_prefix`, default `FINAL_VIDEO`), frame-accurate to the timeline like the Builder's stitch: in a MiniMax H3 project every clip is synced to its scene's frames at 24 fps, so the output has exactly the timeline's frames. `scene_ids` picks scenes by number (1 = first scene) or id and stitches them in timeline order (default: every scene); an unknown scene or a selected scene without a video is a 400. `audio`: `auto` (default) uses the scenes' own audio when every selected MiniMax scene renders with built-in audio, the project song otherwise; `embedded` or `project` forces one. With the project song (or `audio_path`) a selection is cut to its window of the song, so it must be contiguous. `overlays` adds insert clips (`path`, `start`, `end`, `source_start`). The job result lists the stitched `scene_ids`, `audio`, the requested song window (`requested_audio_start`, `requested_audio_duration`; `audio_start` repeats the start) and `expected_frame_count`, and describes the written file from ffprobe: `output_width`, `output_height`, `output_duration` and `audio_duration` (= `output_audio_duration`, the audio actually in the file). An unknown body field is a 400.",
+      "description": "Join the scenes' videos into one video (`output_prefix`, default `FINAL_VIDEO`), frame-accurate to the timeline like the Builder's stitch: in a MiniMax H3 project every clip is synced to its scene's frames at 24 fps, so the output has exactly the timeline's frames. `scene_ids` picks scenes by number (1 = first scene) or id and stitches them in timeline order (default: every scene); an unknown scene or a selected scene without a video is a 400. `audio`: `auto` (default) uses the scenes' own audio when every selected MiniMax scene renders with built-in audio, the project song otherwise; `embedded` or `project` forces one. With the project song (or `audio_path`) a selection is cut to its window of the song, so it must be contiguous. `overlays` adds insert clips (`path`, `start`, `end`, `source_start`). The job result lists the stitched `scene_ids`, `audio`, the requested song window (`requested_audio_start`, `requested_audio_duration`; `audio_start` repeats the start) and `expected_frame_count`, and describes the written file from ffprobe: `output_width`, `output_height`, `output_duration` and `audio_duration` (= `output_audio_duration`, the audio actually in the file). A full stitch (no `scene_ids`) then puts the project's intro video and thumbnail in front, as the Builder does, when they are switched on (see GET .../thumbnail); the result has `video_intro` and `thumbnail_intro`, and `warnings` names a step that failed. The frame counts and durations above describe the scenes without them. `intro: false` leaves both out. An unknown body field is a 400.",
       "if_match": false,
       "job": true,
       "method": "POST",
@@ -2139,6 +2213,29 @@
       "job": true,
       "method": "POST",
       "path": "/refmods",
+      "path_params": [],
+      "query": []
+    },
+    {
+      "body_keys": [],
+      "description": "Saved RefPacks (`models/refmods/packs/<type>/<name>`): one file holding everything a character, place or thing needs, in named parts (face and body, outfits, voice, motion, style). Each pack has `name`, `pack_type`, `description`, `prompt_notes`, `features`, `parts` (`id`, `role`, `label`, `default`, `kind`, `count`, `tokens`), `tokens` (default parts) and `prompt_guide`, which says how to write prompts that use it. Filter with `type`, or ask for one with `name`. The answer also lists the `types` and which reference kinds each part `roles` may hold.",
+      "if_match": false,
+      "job": false,
+      "method": "GET",
+      "path": "/refpacks",
+      "path_params": [],
+      "query": [
+        "name",
+        "type"
+      ]
+    },
+    {
+      "body_keys": [],
+      "description": "Make a RefPack, like the Video Builder's RefPack Studio, as a GPU job. Needs `name`, `type` (character, creature, location, outfit, style, object, prop, vehicle, motion or voice) and `parts`, at least one of them the type's own role. Each part: `role` (identity, outfit, location, style, object, motion or voice), `label`, optional `id` and `description`, `default` (switched on when the pack is added to a card; only the first outfit is on unless you say) and `sources`: `{refmod: name}` (a saved RefMod, copied unchanged; a RefMod made from several pictures gives one reference per picture), `{pack: name, part: id}` (a part of a saved pack), `{image: path, crop?}`, `{video: path}` (up to 10 seconds) or `{audio: path, start?, seconds?}` (up to 30 seconds). Optional: `description`, `prompt_notes`, `quality` for new pictures and `overwrite`. A bad request is a 400 with no job. The job result is the saved pack with its `prompt_guide`. Then bind it with PUT references/subjects/{rid}: `source: \"refmod\"` and `refmod: {\"name\": \"packs/<type>/<name>\", \"parts\": [..]}`.",
+      "if_match": false,
+      "job": true,
+      "method": "POST",
+      "path": "/refpacks",
       "path_params": [],
       "query": []
     },

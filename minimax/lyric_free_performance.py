@@ -235,12 +235,12 @@ def scene_enabled(session: Dict[str, Any], segment: Dict[str, Any]) -> bool:
 def scene_performers(session: Dict[str, Any], segment: Dict[str, Any],
                      mode: str) -> Tuple[str, Dict[str, str]]:
     """Resolve actual renderer labels for the selected singers."""
-    from .scene_inputs import ordered_reference_items
+    from .refmod_scene import prompt_reference_items
     from .shot_prompt import reference_labels
 
     ordered = sorted(session.get("segments") or [], key=lambda s: float(s.get("start") or 0))
     index = next((i for i, s in enumerate(ordered) if s.get("id") == segment.get("id")), 0)
-    items = ordered_reference_items(session, segment, mode, index)
+    items = prompt_reference_items(session, segment, mode, index)["items"]
     label_items = reference_labels(items)
     labels = {item["name"]: item["label"] for item in label_items if item["kind"] == "subject"}
     for item in items:

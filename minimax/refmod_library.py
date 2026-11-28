@@ -131,6 +131,18 @@ def save_preview(image, destination: str) -> None:
     preview.save(destination, format="PNG", optimize=True)
 
 
+def _public_packs() -> List[Dict[str, Any]]:
+    from .refpack_library import list_packs, public_entry
+
+    return [public_entry(entry) for entry in list_packs()]
+
+
+def _pack_preview(name: str) -> Optional[str]:
+    from .refpack_library import preview_path as pack_preview_path
+
+    return pack_preview_path(name)
+
+
 def _register_routes() -> None:
     try:
         from aiohttp import web
@@ -143,12 +155,15 @@ def _register_routes() -> None:
 
     @instance.routes.get("/vrgdg/refmod/library")
     async def vrgdg_refmod_library(request):
+        folder = str(request.query.get("folder", "") or "")
         try:
-            entries = await asyncio.to_thread(list_refmods, str(request.query.get("folder", "") or ""))
+            entries = await asyncio.to_thread(list_refmods, folder)
+            # RefPacks come with the unfiltered list, so the pickers need one request. A folder asks for RefMods only.
+            packs = [] if folder else await asyncio.to_thread(_public_packs)
         except Exception as exc:
             return web.json_response({"ok": False, "error": str(exc)}, status=400)
         public = [{key: value for key, value in entry.items() if key not in ("path", "directory")} for entry in entries]
-        return web.json_response({"ok": True, "refmods": public})
+        return web.json_response({"ok": True, "refmods": public, "refpacks": packs})
 
     @instance.routes.post("/vrgdg/refmod/delete")
     async def vrgdg_refmod_delete(request):
@@ -163,7 +178,9 @@ def _register_routes() -> None:
 
     @instance.routes.get("/vrgdg/refmod/preview")
     async def vrgdg_refmod_preview(request):
-        path = await asyncio.to_thread(preview_path, str(request.query.get("name", "") or ""))
+        name = str(request.query.get("name", "") or "")
+        # A RefPack's preview is served here too, so a card or progress window needs only its name.
+        path = await asyncio.to_thread(lambda: preview_path(name) or _pack_preview(name))
         if not path or not os.path.isfile(path):
             return web.json_response({"ok": False, "error": "No preview for this RefMod."}, status=404)
         return web.FileResponse(path, headers={"Cache-Control": "no-cache"})

@@ -1,6 +1,8 @@
 // Pure helpers for the RefMods Viewer: group the saved RefMods by type, filter and sort them, and format their details.
 // No DOM and no ComfyUI imports, so they run under node --test.
 
+import { packLibraryEntry } from "./refpack_data.mjs";
+
 export const VIEWER_SORTS = [
   { value: "name", label: "Name" },
   { value: "tokens", label: "Most tokens" },
@@ -41,6 +43,7 @@ export function groupByType(refmods, typeOrder = []) {
 
 const searchText = (item) => [
   item?.name, prettyRefmodName(item?.name), item?.type, item?.description, item?.uploader, ...(Array.isArray(item?.tags) ? item.tags : []),
+  ...(item?.kind === "pack" ? ["refpack", item?.title, item?.pack_type, ...(item?.parts || []).map((part) => part.label)] : []),
 ].join(" ").toLowerCase();
 
 // `type` "" means every category. `query` matches name, type, description and tags; every word has to match.
@@ -66,8 +69,12 @@ export function formatBytes(bytes) {
   return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-// One picture is a <Picture n> RefMod, several stacked pictures are a <Video n> RefMod.
+// One picture is a <Picture n> RefMod, several stacked pictures are a <Video n> RefMod, and a RefPack carries parts.
 export function refmodKindLabel(item) {
+  if (item?.kind === "pack") {
+    const count = (item.parts || []).length;
+    return `RefPack (${count} part${count === 1 ? "" : "s"})`;
+  }
   return item?.kind === "video" ? `Video (${item.frames || 0} images)` : "Picture";
 }
 
@@ -80,12 +87,23 @@ export function formatTokens(tokens) {
   return Number(tokens || 0).toLocaleString("en-US");
 }
 
+// The answer of GET /vrgdg/refmod/server/library as one list for the grid: the shared RefMods as they are, then the shared
+// RefPacks in the shape local packs have (so they list under the same categories), keeping what only the server knows.
+// A server from before RefPacks sends none.
+export function serverLibraryEntries(result) {
+  const packs = (result?.refpacks || []).map((pack) => ({
+    ...packLibraryEntry({ ...pack, members: pack.frames }),
+    id: pack.id, stem: pack.stem, uploader: pack.uploader, created: pack.created, mine: Boolean(pack.mine), status: pack.status,
+  }));
+  return [...(result?.refmods || []), ...packs];
+}
+
 // "https://aidigitalcreations.com/" -> "aidigitalcreations.com", for the line under the title.
 export function serverHost(url) {
   return String(url || "").replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
 }
 
-// What to tell the user after sending a RefMod to the server. `result` is the answer of POST /vrgdg/refmod/server/upload.
+// What to tell the user after sending a RefMod or RefPack to the server. `result` is the answer of POST /vrgdg/refmod/server/upload.
 // A new account's RefMods wait for the owner of the server to approve them before anyone else sees them.
 export function sharedMessage(result, name) {
   const label = prettyRefmodName(name);

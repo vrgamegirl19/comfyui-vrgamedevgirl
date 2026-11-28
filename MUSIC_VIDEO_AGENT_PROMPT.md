@@ -197,6 +197,57 @@ nothing else: no scene image and no location image. Every scene needs at least o
 4. Map the cards to scenes with `reference_scene_mapping_set`. `api_get_scenes_minimax_references` for a scene shows what its
    render sends (`items`, and `warnings` when a RefMod is missing).
 
+### Cards that render from a RefPack
+A RefPack is one saved file holding everything a character, place or thing needs, in named parts: face and body, outfits, voice,
+motion, style. A card uses it the same way as a RefMod.
+1. `api_get_refpacks` lists the saved packs, each as `packs/<type>/<name>`, with its parts and a `prompt_guide`. **Read the guide
+   before you write prompts for scenes that use the pack.**
+2. Bind it with `reference_upsert`:
+   `payload: {"name": "Gabriel", "source": "refmod", "refmod": {"name": "packs/character/Gabriel", "parts": ["face", "coat"]}}`.
+   Without `parts` the pack's default parts are used. A new card takes the pack's `reference_type`.
+3. To make a pack, call `refpack_create` (a GPU job) with `name`, `type` and `parts`. A part's `sources` can be saved RefMods
+   (copied unchanged), pictures, a video (motion) or a voice recording. For a filmed person, send the motion video as
+   `{"video": path, "pose": true}`: it is saved as a stick-figure pose video, so only the movement is kept.
+4. For one scene, switch parts with PUT `/projects/{pid}/scenes/{sid}/minimax-references` (`api_put_scenes_minimax_references`):
+   `{"pack_parts": {"<card id>": ["face", "suit", "voice"]}}`. `null` for a card hands the scene back to the card's parts.
+   Write the scene's prompt again after changing parts.
+5. `api_get_scenes_minimax_references` shows each part's labels and, under `refpacks`, a `prompt_guide` that already uses them.
+
+Rules that follow from how H3 labels references:
+- Every part counts as one of the scene's 8 references. A part with several pictures has one `<Picture n>` per picture.
+- Name a character by the first label of its face part, with the name beside it: `<Picture 1> (Gabriel)`.
+- Write each part only for what it is. Follow the pack's own notes (`prompt_notes`) as well.
+
+| Part | How the prompt uses it | Example |
+|---|---|---|
+| identity (face and body) | The character. They act. The pictures give face, hair and body only, never the framing or background. | `<Picture 1> (Mara) walks toward the camera.` |
+| outfit | Worn by its character in every shot they appear in. With two outfits on, one at a time, changing where the scene says. Never a person. | `<Picture 1> (Mara), wearing <Picture 2> (Mara's Red coat), crosses the street.` |
+| location | The setting. The scene decides camera and framing. | `<Picture 1> (Mara) waits in <Picture 3> (Old station).` |
+| style | Colours, light, medium and texture only. Adds no people, objects or places. | `The shot is rendered in the style of <Picture 4> (Neon noir).` |
+| object | Held, used or stood beside by a named character. Never acts on its own. | `<Picture 1> (Mara) lifts <Picture 5> (Mara's Lantern).` |
+| motion | Say once who performs it. Describe that person from their own pictures. A pose part is a stick-figure video: copy it from the first frame to the last and never show it. | `<Picture 1> (Mara) performs the movement shown in <Video 1>.` |
+| voice | Say once whose voice it is. Never ask for its words or music. | `<Picture 1> (Mara) has the voice heard in <Audio 2>.` |
+
+- A pack's voice and motion parts start off: switch each on only for the scenes that use it.
+- The scene audio is `<Audio 1>`. A pack's voice is `<Audio 2>` or later (`<Audio 1>` with built-in audio). Switch the voice on for speaking scenes. In a scene
+  with a locked song the audio is the song, and the voice part was not found to change it.
+
+### A character who talks, changes outfit and then dances (no song)
+Use a speaking project whose MiniMax H3 settings have `pipeline: "refmod"` and `audio_mode: "built_in_audio"`. Make **two
+scenes**. The final stitch joins them and keeps each clip's own generated audio.
+
+| Scene | Length | `pack_parts` for the character's card |
+|---|---|---|
+| talk | the spoken line plus about half a second | face, both outfits, voice |
+| dance | the motion part's `frames` / 24 seconds | face, one outfit, motion |
+
+- Save a filmed dancer as a pose: the motion source `{"video": path, "pose": true}`.
+- In the talk scene, say in the scene directions where the outfit changes, for example on a finger snap. No scene cut is needed.
+- Give each outfit part a `description` of its garments and colours. The video model changes outfits only when the prompt
+  names the new garments, and the writer takes them from these descriptions.
+- In the dance scene, say only that the character performs the movement. Give no dialogue.
+- `api_get_scenes_minimax_references` warns when a scene is not as long as its movement clip.
+
 ### Scenes without the singer
 H3 makes every face in a shot lip-sync to the audio it hears. For a scene where the singer is not on screen, render it against
 the song without vocals:

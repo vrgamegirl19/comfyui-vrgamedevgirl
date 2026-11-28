@@ -1190,8 +1190,8 @@ SCENE_MAPPING_INCLUDES = ("scenes",)
 
 def _mapped_card(card: Dict[str, Any], map_name: str) -> Dict[str, Any]:
     """One mapped card with its RefMod source (read from the file like the RefMod render) and its picture."""
-    from ..minimax import refmod_library
-    from ..minimax.refmod_scene import is_refmod_card
+    from ..minimax import refmod_library, refpack_library
+    from ..minimax.refmod_scene import is_refmod_card, pack_parts_for_card
 
     refmod = None
     if is_refmod_card(card):
@@ -1207,6 +1207,12 @@ def _mapped_card(card: Dict[str, Any], map_name: str) -> Dict[str, Any]:
             "kind": (entry or {}).get("kind") or str(saved.get("kind") or "video"),
             "tokens": int((entry or {}).get("tokens") or saved.get("tokens") or 0), "strength": strength,
         }
+        pack = None if entry else refpack_library.find_pack(name)
+        if pack:
+            on = {part["id"] for part in pack_parts_for_card(card)}
+            refmod.update(
+                found=True, kind="pack", pack_type=pack["pack_type"], tokens=int(saved.get("tokens") or pack["tokens"]),
+                parts=[{"id": p["id"], "role": p["role"], "label": p["label"], "on": p["id"] in on} for p in pack["parts"]])
     image = card.get("image") if isinstance(card.get("image"), dict) else {}
     path = str(image.get("path") or "").strip()
     default_type = {"locations": "environment", "ingredients": "ingredients"}.get(map_name, "character")
@@ -1266,10 +1272,11 @@ def _refmod_binding(payload: Dict[str, Any], existing: Dict[str, Any]) -> Option
 
     ``source: "refmod"`` with ``refmod: {name, strength}`` (or ``refmod`` as the RefMod's name) picks a saved RefMod
     from ``GET /refmods``, the way the Reference Builder's RefMod picker does. Folder, type, kind, tokens and frames
-    are read from the RefMod file. ``source: "image"`` takes the RefMod off again. The result is ``{"source": ...}``
-    and, for a RefMod, ``{"refmod": {...}}`` too.
+    are read from the RefMod file. A RefPack name from ``GET /refpacks`` binds the pack, and ``refmod.parts`` (part
+    ids) says which of its parts the card uses. ``source: "image"`` takes the RefMod off again. The result is
+    ``{"source": ...}`` and, for a RefMod, ``{"refmod": {...}}`` too.
     """
-    from ..minimax import refmod_library
+    from ..minimax import refmod_library, refpack_library
 
     raw = payload.get("refmod")
     if payload.get("source") is None and raw is None and payload.get("refmod_name") is None:
@@ -1284,21 +1291,73 @@ def _refmod_binding(payload: Dict[str, Any], existing: Dict[str, Any]) -> Option
     if not name:
         raise ValidationError('source "refmod" needs refmod: {"name": ...}, a saved RefMod from GET /refmods.')
     entry = refmod_library.find_refmod(name)
-    if entry is None:
+    pack = None if entry else refpack_library.find_pack(name)
+    if entry is None and pack is None:
         available = [item["name"] for item in refmod_library.list_refmods("")][:40]
-        raise ValidationError(f"RefMod '{name}' is not in models/refmods. Pick one from GET /refmods: {', '.join(available) or 'none saved'}.")
+        available += [item["name"] for item in refpack_library.list_packs()][:40]
+        raise ValidationError(
+            f"RefMod '{name}' is not in models/refmods. Pick one from GET /refmods or GET /refpacks: "
+            f"{', '.join(available) or 'none saved'}.")
+    if pack is not None:
+        return _refpack_binding(pack, picked, existing)
     saved = existing.get("refmod") if isinstance(existing.get("refmod"), dict) and existing["refmod"].get("name") == entry["name"] else {}
-    strength = picked.get("strength", saved.get("strength", 1.0))
-    try:
-        strength = float(strength)
-    except (TypeError, ValueError):
-        strength = -1.0
-    if not 0.0 <= strength <= 1.0:
-        raise ValidationError("refmod.strength must be a number from 0 to 1.")
+    strength = _binding_strength(picked, saved)
     return {"source": "refmod", "refmod": {
         "name": entry["name"], "folder": entry["folder"], "type": entry["type"], "kind": entry["kind"],
         "tokens": int(entry["tokens"]), "frames": int(entry["frames"]), "strength": strength,
     }}
+
+
+def _binding_strength(picked: Dict[str, Any], saved: Dict[str, Any]) -> float:
+    try:
+        strength = float(picked.get("strength", saved.get("strength", 1.0)))
+    except (TypeError, ValueError):
+        strength = -1.0
+    if not 0.0 <= strength <= 1.0:
+        raise ValidationError("refmod.strength must be a number from 0 to 1.")
+    return strength
+
+
+# The card's reference type a pack of each type is made for, as the Reference Builder sets it on a new card.
+_PACK_REFERENCE_TYPES = {
+    "character": "character", "creature": "creature", "location": "environment", "outfit": "outfit", "style": "style",
+    "object": "object", "prop": "prop", "vehicle": "vehicle", "motion": "other", "voice": "other",
+}
+
+
+def _part_ids(pack: Dict[str, Any], value: Any, label: str) -> List[str]:
+    if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+        raise ValidationError(f"{label} must be a list of part ids.")
+    known = [part["id"] for part in pack["parts"]]
+    unknown = [item for item in value if item not in known]
+    if unknown:
+        raise ValidationError(
+            f"RefPack '{pack['name']}' has no part {', '.join(unknown)}. Its parts: {', '.join(known)}.")
+    return [part_id for part_id in known if part_id in value]
+
+
+def _refpack_binding(pack: Dict[str, Any], picked: Dict[str, Any], existing: Dict[str, Any]) -> Dict[str, Any]:
+    """The card fields for a RefPack, the same ones the Reference Builder saves (``packCardRefmod``)."""
+    saved = existing.get("refmod") if isinstance(existing.get("refmod"), dict) and existing["refmod"].get("name") == pack["name"] else {}
+    keys = ("id", "role", "label", "description", "default", "kind", "count", "tokens")
+    card_pack: Dict[str, Any] = {"type": pack["pack_type"], "parts": [
+        {k: part[k] for k in (*keys, "pose", "frames") if k in part} for part in pack["parts"]]}
+    if str(pack.get("prompt_notes") or "").strip():
+        card_pack["notes"] = str(pack["prompt_notes"]).strip()
+    kept = (saved.get("pack") or {}).get("on")
+    if picked.get("parts") is not None:
+        card_pack["on"] = _part_ids(pack, picked["parts"], "refmod.parts")
+    elif isinstance(kept, list):
+        card_pack["on"] = [part["id"] for part in pack["parts"] if part["id"] in kept]
+    on = card_pack.get("on", [part["id"] for part in pack["parts"] if part["default"]])
+    return {
+        "source": "refmod", "reference_type": _PACK_REFERENCE_TYPES[pack["pack_type"]],
+        "refmod": {
+            "name": pack["name"], "folder": "packs", "type": pack["pack_type"], "kind": "pack",
+            "tokens": sum(part["tokens"] for part in pack["parts"] if part["id"] in on), "frames": pack["members"],
+            "strength": _binding_strength(picked, saved), "pack": card_pack,
+        },
+    }
 
 
 def _apply_refmod_binding(card: Dict[str, Any], binding: Optional[Dict[str, Any]]) -> None:
@@ -1377,6 +1436,9 @@ def upsert_reference_subject(
             subjects.append(subj)
             item = subj
         _apply_refmod_binding(item, binding)
+        # A new card takes the type its pack was made as.
+        if idx < 0 and binding and binding.get("reference_type") and not payload.get("reference_type"):
+            item["reference_type"] = binding["reference_type"]
 
         if subjects and item is subjects[0]:
             ref_builder.setdefault("subject", {})["elevenlabs_voice"] = dict(elevenlabs_voice)
@@ -1537,24 +1599,31 @@ def _scene_refmod_references(session: Dict[str, Any], segment: Dict[str, Any], i
     (kind and tokens from the RefMod file via ``find_refmod``, ``assign_labels`` with ``<Audio 1>`` for input
     audio, ``token_report``).
     """
-    from ..minimax import refmod_library
-    from ..minimax.refmod_scene import assign_labels, refmod_items_for_scene, token_report
+    from ..minimax import refmod_library, refpack_library
+    from ..minimax.refmod_scene import assign_labels, motion_length_warnings, refmod_items_for_scene, token_report
+    from ..minimax.refpack_format import prompt_guide
 
     settings = minimax_h3_settings_for_scene(session, segment)
     with_audio = str(settings.get("audio_mode") or "input_audio") != "built_in_audio"
     items: List[Dict[str, Any]] = []
     warnings: List[str] = []
     sources: List[Dict[str, Any]] = []
+    packs: Dict[str, Any] = {}
     for item in refmod_items_for_scene(session, segment, index):
         if item["strength"] <= 0:
             continue
-        entry = refmod_library.find_refmod(item["mod_name"])
+        entry = None if item.get("pack") else refmod_library.find_refmod(item["mod_name"])
         source = {"type": "refmod", "refmod": item["mod_name"], "found": entry is not None,
                   "kind": item["kind"], "frames": None, "canvas": None}
-        if entry:
+        if item.get("pack"):
+            pack = packs.setdefault(item["mod_name"], refpack_library.find_pack(item["mod_name"]))
+            source.update(type="refpack", found=pack is not None, parts=item["parts"], frames=item["count"])
+            if pack is None:
+                warnings.append(f"RefPack '{item['mod_name']}' ({item['name']}) is not saved; the render will stop on it.")
+        elif entry:
             item = {**item, "kind": entry["kind"], "tokens": int(entry.get("tokens") or 0)}
             source.update(kind=entry["kind"], frames=entry.get("frames"), canvas=entry.get("canvas"))
-        else:
+        elif not item.get("pack"):
             warnings.append(f"RefMod '{item['mod_name']}' ({item['name']}) is not in models/refmods; the render will stop on it.")
         items.append(item)
         sources.append(source)
@@ -1568,7 +1637,9 @@ def _scene_refmod_references(session: Dict[str, Any], segment: Dict[str, Any], i
             "category": entry["category"], "reference_type": entry["reference_type"], "kind": entry["kind"],
             "strength": entry["strength"], "tokens": int(entry.get("tokens") or 0), "wears": entry.get("wears", ""),
             "source": source,
+            **({"labels": entry["labels"], "parts": entry["parts"]} if entry.get("pack") else {}),
         })
+    pack_views = _scene_pack_views(session, segment, index, labelled, packs, prompt_guide)
     if not items:
         warnings.append("No RefMod is mapped to this scene; the render needs at least one.")
     if len(items) > MAX_SCENE_REFERENCES:
@@ -1576,6 +1647,8 @@ def _scene_refmod_references(session: Dict[str, Any], segment: Dict[str, Any], i
             f"This scene maps {len(items)} RefMods and a scene can use at most {MAX_SCENE_REFERENCES}; the render will stop. "
             "Remove some from the scene mapping."
         )
+    warnings.extend(motion_length_warnings(
+        labelled, float(segment.get("end") or 0) - float(segment.get("start") or 0)))
     report = token_report(labelled)
     if report["over_limit"]:
         warnings.append(
@@ -1593,7 +1666,51 @@ def _scene_refmod_references(session: Dict[str, Any], segment: Dict[str, Any], i
         "tokens": report,
         "warnings": warnings,
         "editable": False,
+        **({"refpacks": pack_views, "scene_pack_parts": segment.get("scene_pack_parts") or {},
+            "how_to_choose_parts": "PUT this path with {\"pack_parts\": {card_id: [part ids]}}; null removes a scene choice."}
+           if pack_views else {}),
     }
+
+
+def _scene_pack_cards(session: Dict[str, Any], segment: Dict[str, Any], index: int) -> List[Dict[str, Any]]:
+    """The cards the scene maps that use a RefPack, even when every part is switched off for the scene."""
+    from ..minimax.refmod_scene import is_refmod_card, scene_subject_cards
+    from ..minimax.scene_inputs import _builder, _subject_items_for_segment, scene_map_value
+
+    refs = _builder(session)
+    cards = scene_subject_cards(segment, _subject_items_for_segment(refs, segment, index))
+    location_id = str(scene_map_value(refs.get("scene_map"), segment, index) or "").strip()
+    cards += [card for card in refs.get("locations") or [] if location_id and str(card.get("id")) == location_id]
+    return [card for card in cards if is_refmod_card(card) and isinstance(card["refmod"].get("pack"), dict)]
+
+
+def _scene_pack_views(session: Dict[str, Any], segment: Dict[str, Any], index: int, labelled: List[Dict[str, Any]],
+                      packs: Dict[str, Any], prompt_guide: Any) -> List[Dict[str, Any]]:
+    """For each pack card of the scene: its parts, which are on here, and how to prompt it with this scene's labels."""
+    from ..minimax import refpack_library
+    from ..minimax.refmod_scene import pack_parts_for_card
+
+    views = []
+    for card in _scene_pack_cards(session, segment, index):
+        name = str(card["refmod"].get("name") or "")
+        pack = packs.get(name) or refpack_library.find_pack(name)
+        card_id = str(card.get("id") or "")
+        on = [part["id"] for part in pack_parts_for_card(card, segment.get("scene_pack_parts"))]
+        view = {"card_id": card_id, "card_name": str(card.get("name") or ""), "refpack": name, "found": pack is not None,
+                "parts_on": on}
+        if pack:
+            labels: Dict[str, List[str]] = {}
+            for item in labelled:
+                if item.get("mod_name") == name and (item["card_id"] == card_id or item["card_id"].startswith(f"{card_id}#")):
+                    # Parts that share an item (several face parts) share its labels.
+                    for part_id in item.get("parts") or []:
+                        labels[part_id] = item.get("labels") or []
+            view.update(
+                parts=[{k: part[k] for k in ("id", "role", "label", "default", "kind", "count", "tokens", "pose", "frames")
+                        if k in part} for part in pack["parts"]],
+                prompt_guide=prompt_guide(pack, labels))
+        views.append(view)
+    return views
 
 
 def get_scene_minimax_references(project_id: str, scene_id: str) -> Dict[str, Any]:
@@ -1609,14 +1726,57 @@ def get_scene_minimax_references(project_id: str, scene_id: str) -> Dict[str, An
     return {"pipeline": "standard", **_scene_reference_choices(session, scene_id, project_id)}
 
 
+def _set_scene_pack_parts(project_id: str, scene_id: str, pack_parts: Any, if_match_revision: Optional[int]) -> Dict[str, Any]:
+    from ..minimax import refpack_library
+
+    if not isinstance(pack_parts, dict) or not pack_parts:
+        raise ValidationError('pack_parts must be {card_id: [part ids]}, with null to remove a scene choice.')
+    with _BUILDER_SAVE_LOCK:
+        folder, session = _get_active_session_and_folder(project_id)
+        current_rev = int(session.get("revision") or session.get("builder_save_revision") or 0)
+        if if_match_revision is not None and if_match_revision != current_rev:
+            raise RevisionConflictError(current_rev, if_match_revision)
+        segment, index = _sorted_scene_with_index(session, scene_id, project_id)
+        if _scene_pipeline(session, segment) != "refmod":
+            raise ValidationError("RefPack parts apply to projects that render from RefMods (pipeline refmod).")
+        cards = {str(card.get("id")): card for card in _scene_pack_cards(session, segment, index)}
+        choices = dict(segment.get("scene_pack_parts") or {})
+        for card_id, parts in pack_parts.items():
+            if parts is None:
+                choices.pop(card_id, None)
+                continue
+            card = cards.get(card_id)
+            if card is None:
+                raise ValidationError(
+                    f"Card '{card_id}' is not a RefPack card of this scene. RefPack cards here: {', '.join(cards) or 'none'}.")
+            pack = refpack_library.find_pack(str(card["refmod"].get("name") or ""))
+            if pack is None:
+                raise ValidationError(f"The RefPack of card '{card_id}' is not saved.")
+            choices[card_id] = _part_ids(pack, parts, f"pack_parts.{card_id}")
+        if choices:
+            segment["scene_pack_parts"] = choices
+        else:
+            segment.pop("scene_pack_parts", None)
+        save_result = _persist_session(folder, session)
+        return {**_scene_refmod_references(session, segment, index), "revision": save_result.get("revision", current_rev + 1)}
+
+
 def set_scene_minimax_references(
     project_id: str,
     scene_id: str,
     keys: Any = None,
     automatic: bool = False,
     if_match_revision: Optional[int] = None,
+    pack_parts: Any = None,
 ) -> Dict[str, Any]:
-    """Choose the ordered MiniMax references for one scene (``keys``), or hand it back to the scene mappings."""
+    """Choose the ordered MiniMax references for one scene (``keys``), or hand it back to the scene mappings.
+
+    In a RefMod project ``pack_parts`` (``{card_id: [part ids] or null}``) chooses what each RefPack card sends.
+    """
+    if pack_parts is not None:
+        if keys is not None or automatic:
+            raise ValidationError("Send `pack_parts` on its own.")
+        return _set_scene_pack_parts(project_id, scene_id, pack_parts, if_match_revision)
     if automatic and keys is not None:
         raise ValidationError("Send either `keys` (a chosen order) or `automatic: true`, not both.")
     if not automatic and keys is None:
@@ -1633,7 +1793,8 @@ def set_scene_minimax_references(
             raise NotSupportedForModeError(
                 "This project renders with RefMods, which take the scene's references from the Reference Builder scene "
                 "mappings, not from a chosen MiniMax reference order. Change them with PUT /references/scene-mapping "
-                "(or PATCH the scene's subject_ids / location_id). Nothing was saved.",
+                "(or PATCH the scene's subject_ids / location_id), and choose a RefPack's parts with `pack_parts` here. "
+                "Nothing was saved.",
                 mode="refmod", feature="minimax_h3_reference_keys",
             )
         if automatic:
@@ -2111,7 +2272,12 @@ def patch_project_settings(
 
         for key, val in patch.items():
             group_key = _SETTINGS_GROUP_SESSION_KEYS.get(key)
-            if key in _SETTINGS_FLAT_GROUPS and isinstance(val, dict):
+            if key == "thumbnail_intro":
+                # The same checks as PATCH .../thumbnail, so this route cannot save a value the dialog would drop.
+                from .thumbnail import apply_settings_patch as apply_thumbnail_patch
+
+                session[key] = apply_thumbnail_patch(folder, session.get(key), val)
+            elif key in _SETTINGS_FLAT_GROUPS and isinstance(val, dict):
                 # Flat groups live as top-level session keys (e.g. lut_enabled, gemma_context_limit).
                 session.update(val)
             elif group_key and isinstance(val, dict):

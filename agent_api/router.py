@@ -87,7 +87,14 @@ from .orchestrator import (
     upload_lut_service,
 )
 from .orchestrator.story_mode_orchestrator import STORY_MODE_JOB_TYPES
+from .orchestrator.thumbnail_orchestrator import (
+    check_generate_request,
+    check_prompt_request,
+    register_thumbnail_orchestrator_handlers,
+)
+from .thumbnail import get_thumbnail, patch_thumbnail, set_thumbnail_picture, take_thumbnail_frame
 from .refmod_stems import check_refmod_request, register_refmod_stems_handlers, stems_request
+from .refpacks import describe_refpacks, refpack_request, register_refpack_handlers
 from .paths import resolve_project_folder
 from .modes import get_modes_catalog
 from .mutations import (
@@ -198,9 +205,11 @@ def register_agent_api_routes(server_instance=None):
         register_pipeline_orchestrator_handlers(get_job_manager())
         register_lyrics_orchestrator_handlers(get_job_manager())
         register_reference_orchestrator_handlers(get_job_manager())
+        register_thumbnail_orchestrator_handlers(get_job_manager())
         register_storyboard_orchestrator_handlers(get_job_manager())
         register_minimax_prompt_orchestrator_handlers(get_job_manager())
         register_refmod_stems_handlers(get_job_manager())
+        register_refpack_handlers(get_job_manager())
     except Exception as _je:
         print(f"[VRGDG API] Job handlers registration warning: {_je}")
 
@@ -303,6 +312,23 @@ def register_agent_api_routes(server_instance=None):
         params = {key: value for key, value in params.items() if value is not None}
         await asyncio.to_thread(check_refmod_request, params)
         job = get_job_manager().submit_job("refmod.create", params=params, is_gpu=True)
+        return api_success({"job_id": job.id, "status": job.status, "job": job.to_dict()}, status=202)
+
+    @server_instance.routes.get(f"{_API_V1_PREFIX}/refpacks")
+    @_api_endpoint
+    async def api_refpacks(request: web.Request):
+        """Saved RefPacks, each with the parts it carries and how to prompt them."""
+        res = await asyncio.to_thread(
+            describe_refpacks, str(request.query.get("type", "") or ""), str(request.query.get("name", "") or ""))
+        return api_success(res)
+
+    @server_instance.routes.post(f"{_API_V1_PREFIX}/refpacks")
+    @_api_endpoint
+    async def api_refpack_create(request: web.Request):
+        """Make a RefPack from saved RefMods, pictures, video and voice. Runs as a GPU job."""
+        payload = await request.json() if request.can_read_body else {}
+        params = await asyncio.to_thread(refpack_request, payload)
+        job = get_job_manager().submit_job("refpack.create", params=params, is_gpu=True)
         return api_success({"job_id": job.id, "status": job.status, "job": job.to_dict()}, status=202)
 
     @server_instance.routes.get(f"{_API_V1_PREFIX}/models")
@@ -1021,7 +1047,7 @@ def register_agent_api_routes(server_instance=None):
         if_match = int(request.headers.get("If-Match")) if request.headers.get("If-Match", "").isdigit() else None
         res = await asyncio.to_thread(
             set_scene_minimax_references, pid, sid, payload.get("keys"), bool(payload.get("automatic")),
-            if_match_revision=if_match,
+            if_match_revision=if_match, pack_parts=payload.get("pack_parts"),
         )
         revision = res.pop("revision", None)
         return api_success(res, revision=revision)
@@ -1712,6 +1738,61 @@ def register_agent_api_routes(server_instance=None):
         )
 
     # 10. Assembly, Stitching, and Export (Section 6.12)
+    # --------------------------------------------------------------------------
+    # Thumbnail and video intro (the Builder's Thumbnail dialog)
+    # --------------------------------------------------------------------------
+
+    def _if_match(request: web.Request):
+        header = request.headers.get("If-Match", "")
+        return int(header) if header.isdigit() else None
+
+    async def _thumbnail_change(request: web.Request, change):
+        payload = await request.json() if request.can_read_body else {}
+        res = await asyncio.to_thread(change, request.match_info["pid"], payload, _if_match(request))
+        return api_success(res["thumbnail"], revision=res["revision"])
+
+    @server_instance.routes.get(f"{_API_V1_PREFIX}/projects/{{pid}}/thumbnail")
+    @_api_endpoint
+    async def api_get_thumbnail(request: web.Request):
+        res = await asyncio.to_thread(get_thumbnail, request.match_info["pid"])
+        return api_success(res, revision=res.pop("revision"))
+
+    @server_instance.routes.patch(f"{_API_V1_PREFIX}/projects/{{pid}}/thumbnail")
+    @_api_endpoint
+    async def api_patch_thumbnail(request: web.Request):
+        return await _thumbnail_change(request, patch_thumbnail)
+
+    @server_instance.routes.post(f"{_API_V1_PREFIX}/projects/{{pid}}/thumbnail/picture")
+    @_api_endpoint
+    async def api_set_thumbnail_picture(request: web.Request):
+        return await _thumbnail_change(request, set_thumbnail_picture)
+
+    @server_instance.routes.post(f"{_API_V1_PREFIX}/projects/{{pid}}/thumbnail/frame")
+    @_api_endpoint
+    async def api_take_thumbnail_frame(request: web.Request):
+        return await _thumbnail_change(request, take_thumbnail_frame)
+
+    @server_instance.routes.post(f"{_API_V1_PREFIX}/projects/{{pid}}/thumbnail/prompt")
+    @_api_endpoint
+    async def api_write_thumbnail_prompt(request: web.Request):
+        pid = request.match_info["pid"]
+        payload = await request.json() if request.can_read_body else {}
+        await asyncio.to_thread(check_prompt_request, pid, payload)
+        folder = resolve_project_folder(pid)
+        job = get_job_manager().submit_job(
+            "thumbnail.prompt", project_id=pid, params=dict(payload), is_gpu=is_llm_runner_gpu(payload, folder))
+        return api_success({"job_id": job.id, "status": job.status, "job": job.to_dict()}, status=202)
+
+    @server_instance.routes.post(f"{_API_V1_PREFIX}/projects/{{pid}}/thumbnail/generate")
+    @_api_endpoint
+    async def api_generate_thumbnail(request: web.Request):
+        pid = request.match_info["pid"]
+        payload = await request.json() if request.can_read_body else {}
+        engine = await asyncio.to_thread(check_generate_request, pid, payload)
+        job = get_job_manager().submit_job(
+            "thumbnail.generate", project_id=pid, params=dict(payload), is_gpu=engine == "qwen_image_edit")
+        return api_success({"job_id": job.id, "status": job.status, "job": job.to_dict()}, status=202)
+
     @server_instance.routes.post(f"{_API_V1_PREFIX}/projects/{{project_id}}/stitch")
     @_api_endpoint
     async def api_stitch_project_video(request: web.Request):
@@ -1725,6 +1806,7 @@ def register_agent_api_routes(server_instance=None):
             "audio": payload.get("audio"),
             "audio_path": payload.get("audio_path"),
             "overlays": payload.get("overlays"),
+            "intro": payload.get("intro"),
         }
         unknown = sorted(str(key) for key in payload if key not in params)
         if unknown:

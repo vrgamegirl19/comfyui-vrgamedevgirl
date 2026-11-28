@@ -23,6 +23,8 @@ _VRGDG_SUBMODULES = (
     ".minimax.refmod_studio",
     ".minimax.refmod_library",
     ".minimax.refmod_server",
+    ".minimax.refpack_library",
+    ".minimax.refpack_nodes",
     ".minimax.latent_upscaler",
     ".browser.nodes",
     ".core.system_routes",

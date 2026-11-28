@@ -343,7 +343,10 @@ export function storyboardSceneCardContext(scene, index = 0) {
     name: String(image.name || ""),
     has_inline_image: Boolean(image.data),
   });
-  const describeReference = (ref) => ref ? { ...ref, image: describeImage(ref.image) } : null;
+  // A RefPack's part list names parts the scene may not send, and describes clips in words. The writer is told what the
+  // scene's parts are separately (reference_prompting.mjs).
+  const withoutPack = (ref) => (ref.refmod?.pack ? { ...ref, refmod: { ...ref.refmod, pack: undefined } } : ref);
+  const describeReference = (ref) => ref ? { ...withoutPack(ref), image: describeImage(ref.image) } : null;
   // Send image content through the existing vision inputs, not as base64 text.
   const { image_data, ...context } = card;
   return {

@@ -2235,6 +2235,7 @@ export function openBuilder(node, options = {}) {
     miniMaxOrderedImageReferenceItemsForSegment: (...args) => miniMaxOrderedImageReferenceItemsForSegment(...args),
     miniMaxReferenceBuilderImagePathsForSegment: (...args) => miniMaxReferenceBuilderImagePathsForSegment(...args),
     miniMaxReferencePurposeText: (...args) => miniMaxReferencePurposeText(...args),
+    miniMaxRefmodItemsForSegment: (...args) => miniMaxRefmodItemsForSegment(...args),
     miniMaxH3FrameContinuityPromptEnabled: (...args) => miniMaxH3FrameContinuityPromptEnabled(...args),
   });
 
@@ -2297,16 +2298,18 @@ export function openBuilder(node, options = {}) {
     assertMiniMaxH3ReferenceCapacity, assertMiniMaxH3ReferenceDescriptionsReady,
     fluxReferenceContextForSegment, miniMaxDesiredReferenceKeysForSegment, miniMaxH3ReferenceCapacityStatus,
     miniMaxOrderedImageReferenceItemsForSegment, miniMaxReferenceBuilderImagePathsForSegment,
-    miniMaxReferenceKeysForSegment, miniMaxReferencePurposeText, nbReferenceContextForSegment,
+    miniMaxReferenceKeysForSegment, miniMaxReferencePurposeText, miniMaxRefmodItemsForSegment, nbReferenceContextForSegment,
     openMiniMaxReferenceSelector, referenceBuilderSubjectItemsForSegment, rtvReferencesForSegment,
   } = createMiniMaxReferences({
     activeSegment, autoSaveSessionQuiet, currentVideoMode, firstLastFrameResolvedEndImageSource,
     logicalExtraSubjectsForScene, logicalReferenceSubjects, logicalSubjectIdsForScene,
     miniMaxH3ContinuityReferenceReserved, miniMaxH3ImageReferencePromptItems, miniMaxH3ModeForSegment,
     miniMaxH3SceneImageIsPromptInspiration, miniMaxH3StartFrameCharacterInfluenceForSegment,
+    miniMaxH3SettingsForSegment: (...args) => miniMaxH3SettingsForSegment(...args),
     openReferenceBuilderTargetChooser, pushHistory, requireActiveSegment, rtvReferenceBehaviorForSegment,
     rtvSceneImageAnchorPayload, sceneDisplayName, sceneReferenceMapValue, segmentImageSource,
     segmentIndexInfo, state, syncMiniMaxReferenceButtons, updateMiniMaxPromptCharacterStatus,
+    hasLockedVideo, normalizeSegments, render: (...args) => render(...args),
   });
 
   const { openPromptOptionsModal, runConceptPromptCreator, runMotionNoteCreator } = createPromptCreators({
@@ -2507,7 +2510,7 @@ export function openBuilder(node, options = {}) {
     idLoraSceneContext, loadDirtyLatentBadges, ltx25RtvSceneOrdinal, miniMaxH3ContinuityModeForSegment,
     miniMaxH3ModeForSegment, miniMaxH3PromptVisionImages, miniMaxH3SceneImageIsPromptInspiration,
     miniMaxH3SettingsForSegment, miniMaxOrderedImageReferenceItemsForSegment, miniMaxPrompt,
-    miniMaxPromptReferenceMismatch, miniMaxReferenceKeysForSegment, miniMaxRenderReferenceImagePaths,
+    miniMaxPromptReferenceMismatch, miniMaxReferenceKeysForSegment, miniMaxRefmodItemsForSegment, miniMaxRenderReferenceImagePaths,
     miniMaxSceneVideoButtons, nextOverlaySlotNumber, persistIngredientsSheetImages,
     prepareFLFRenderedFrameNextScene, previousAutoChainSourceSegment, projectInput, promptRunnerActionName,
     pushHistory, render, renderList, requireActiveSegment, rtvReferencesForSegment,

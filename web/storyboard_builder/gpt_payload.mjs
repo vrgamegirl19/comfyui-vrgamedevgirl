@@ -24,7 +24,7 @@ import {
   storyboardSpeedValue,
   storyboardStillFacialDirection,
 } from "./scenes.mjs";
-import { storyboardRefmodLabels } from "./references.mjs";
+import { storyboardRefmodItems, storyboardRefmodLabels } from "./references.mjs";
 import {
   STORYBOARD_CAMERA_FLOW_PRESETS,
   storyboardCameraFlowEntry,
@@ -100,11 +100,22 @@ const REFMOD_PIPELINE_INSTRUCTION = "This project renders from saved RefMods ins
 function storyboardRefmodPipelineForGpt(scene, catalogSubjects, labels) {
   const seen = new Set();
   const references = [];
+  const items = storyboardRefmodItems(scene, catalogSubjects);
   for (const card of [...(scene.subject_refs || []), scene.location_ref, ...catalogSubjects]) {
     const id = String(card?.id || "");
-    if (!id || seen.has(id) || !labels.has(id) || !isRefmodCard(card)) continue;
+    if (!id || seen.has(id) || !isRefmodCard(card)) continue;
     seen.add(id);
-    references.push({ label: labels.get(id), name: String(card.name || "").trim(), refmod_type: card.refmod.type || card.reference_type || "", refmod_kind: card.refmod.kind });
+    if (!card.refmod.pack) {
+      if (labels.has(id)) references.push({ label: labels.get(id), name: String(card.name || "").trim(), refmod_type: card.refmod.type || card.reference_type || "", refmod_kind: card.refmod.kind });
+      continue;
+    }
+    // A RefPack card: one entry per part the scene sends, with every label of that part.
+    for (const item of items.filter((entry) => entry.card_id === id || entry.card_id.startsWith(`${id}#`))) {
+      references.push({
+        label: item.label, name: item.name, refmod_type: item.category, refmod_kind: item.kind,
+        ...(item.labels?.length > 1 ? { all_labels: item.labels } : {}), ...(item.description ? { about: item.description } : {}),
+      });
+    }
   }
   return { enabled: true, instruction: REFMOD_PIPELINE_INSTRUCTION, references };
 }

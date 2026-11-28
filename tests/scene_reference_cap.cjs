@@ -45,6 +45,7 @@ function referencesContext({ pipeline = 'standard', continuity = false, cards, l
     normalizeFluxReferenceBuilder: (value) => value, mediaPathKey: (path) => path,
   });
   vm.runInContext(readBuilderModule('refmod_labels.mjs'), c);
+  vm.runInContext(readBuilderModule('refpack_data.mjs'), c);
   vm.runInContext(functionSource(readBuilderModule('refmod_card.mjs'), 'syncRefmodCards'), c);
   vm.runInContext(readBuilderModule('minimax_references.mjs'), c);
   const state = {

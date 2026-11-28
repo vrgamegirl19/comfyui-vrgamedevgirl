@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { applySceneItemUsers, assignLabels, attachRefmodLabels, enforceCastLabels, isIdentityCard, composeRefmodItems, clothingChoices, referencePayload, sceneSubjectCards, tokenReport, tokenStatusText, totalTokens } from '../web/music_video_builder/refmod_labels.mjs';
+import { applySceneItemUsers, assignLabels, attachRefmodLabels, clipSceneEnd, motionLengthWarnings, enforceCastLabels, isIdentityCard, composeRefmodItems, clothingChoices, referencePayload, sceneSubjectCards, tokenReport, tokenStatusText, totalTokens } from '../web/music_video_builder/refmod_labels.mjs';
 
 const cases = JSON.parse(readFileSync(new URL('./refmod_scene_cases.json', import.meta.url), 'utf8'));
 
@@ -194,4 +194,33 @@ test('clothing is sent only when the scene selects it, even though a character i
   const man = { id: 'a', name: 'The man', reference_type: 'character', source: 'refmod', refmod: { name: 'identity/man', kind: 'image', tokens: 500, strength: 1 } };
   assert.deepEqual(composeRefmodItems([man], [], null, [man, hat]).map((item) => item.name), ['The man']);
   assert.deepEqual(composeRefmodItems([man, hat], [], null, [man, hat]).map((item) => item.name), ['The man', 'Red hat']);
+});
+
+const talkItem = (card, name, category, label, extra = {}) => ({
+  card_id: card, name, category, label, strength: 1, wears: card === 'c1' ? '' : 'c1', ...extra,
+});
+const talkItems = [
+  talkItem('c1', 'Gabriel', 'character', '<Picture 1>'), talkItem('c1#a', 'Mustard', 'clothing', '<Picture 2>'),
+  talkItem('c1#b', 'Teal', 'clothing', '<Picture 3>'),
+  talkItem('c1#dance', 'Dance', 'motion', '<Video 1>', { frames: 107, pose: true }),
+];
+
+test('a second outfit the writer missed is a change, not a second layer', () => {
+  const prompt = 'detailed_description:\n[Shot 1] <Subject 1> wearing <Subject 2> waves.\n\n[Shot 2] At 00:03.000, <Subject 1> smiles and performs <Video 1>.\n\noverall_soundscape:\nRoom tone.';
+  const text = attachRefmodLabels(prompt, talkItems);
+  assert.ok(text.includes('performs <Video 1>. Later in the scene, <Picture 1> (Gabriel) wears <Picture 3> (Teal) instead.\n\noverall_soundscape:'), text);
+  assert.ok(!text.includes('wearing <Picture 3>'), text);
+  assert.equal(attachRefmodLabels(text, talkItems), text);
+});
+
+test('a scene that is not as long as its dance is mentioned, and can be matched to it', () => {
+  assert.deepEqual(motionLengthWarnings(talkItems, 4.458), []);
+  assert.deepEqual(motionLengthWarnings(talkItems, 9), [
+    'Dance: the movement clip is 4.46 s and the scene is 9.00 s. A movement is copied best when the scene is as long as its clip.',
+  ]);
+  for (const [start, frames] of [[0, 107], [4.6, 107], [5.04, 124], [12.345, 226]]) {
+    const end = clipSceneEnd(start, frames);
+    assert.ok(Math.ceil((end - start) * 24 - 1e-6) <= frames, `${start}: ${end}`);
+    assert.ok(end - start > (frames - 0.05) / 24, `${start}: ${end}`);
+  }
 });

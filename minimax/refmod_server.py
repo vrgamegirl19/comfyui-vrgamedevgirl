@@ -4,6 +4,9 @@ The RefMods Viewer lists what other people shared under *Server RefMods*, sends 
 a shared one to your library with *Add to my library* and reports one that should not be there. The browser never talks to the
 server: these routes do, so the file, the picture and the sign-in token stay on this computer.
 
+RefPacks are shared the same way under the server's ``/api/v1/refpacks``. The same routes here serve both: the library lists
+``refmods`` and ``refpacks``, sharing looks at what the name is, and the others take ``kind: "pack"`` for a RefPack.
+
 The server needs a sign-in (GitHub or Discord). ``signin_start`` gives the Viewer an address to open in the browser and
 ``signin_poll`` waits until the person has finished. Nothing secret ships with this code: the server keeps its own secrets and
 gives each person a personal token, which is stored with the server address it came from in
@@ -22,15 +25,18 @@ from typing import Any, Dict, Optional, Tuple
 import folder_paths
 import requests
 
-from ..core.atomic_write import atomic_write_json
+from ..core.atomic_write import atomic_write_bytes, atomic_write_json
 from .refmod_library import PREVIEW_SUFFIX, _entry, find_refmod, list_refmods
 from .refmod_picker import _refmod_dirs
+from .refpack_format import PACK_FOLDER, pack_entry, pack_name
+from .refpack_library import find_pack, list_packs, writable_root
 
 # The public RefMod server. Behind HTTPS on port 443, its own port 8787 is not open to the internet.
 DEFAULT_SERVER_URL = "https://aidigitalcreations.com"
 SETTINGS_FILE = "refmod_server.json"
 SETTINGS_KEYS = ("url", "token", "token_url", "account")
 MAX_UPLOAD_BYTES = 64 * 1024 * 1024
+MAX_PACK_UPLOAD_BYTES = 128 * 1024 * 1024
 MAX_DOWNLOAD_BYTES = 256 * 1024 * 1024
 MAX_PREVIEW_BYTES = 8 * 1024 * 1024
 LIST_LIMIT = 2000
@@ -42,6 +48,8 @@ _settings_lock = threading.Lock()
 # The sign-in the Viewer started and has not finished. The secret the server gave for it stays here, not in the browser.
 _pending: Dict[str, Any] = {}
 _pending_lock = threading.Lock()
+# One RefPack at a time is given its name and saved, so two downloads never pick the same one.
+_pack_download_lock = threading.Lock()
 
 
 class ServerError(Exception):
@@ -250,47 +258,92 @@ def sign_out() -> Dict[str, Any]:
     return get_settings()
 
 
+def _shelf(kind: Any) -> str:
+    """Where the server keeps what ``kind`` names: ``"pack"`` is a RefPack, anything else a RefMod."""
+    return "/api/v1/refpacks" if kind == "pack" else "/api/v1/refmods"
+
+
+def _server_packs() -> list:
+    try:
+        return _json("GET", "/api/v1/refpacks", params={"limit": LIST_LIMIT}).get("refpacks") or []
+    except ServerError as exc:
+        if exc.status != 404:
+            raise
+        return []  # a server from before RefPacks
+
+
 def list_server_refmods() -> Dict[str, Any]:
+    """The shared RefMods (with their types) and the shared RefPacks."""
     result = _json("GET", "/api/v1/refmods", params={"limit": LIST_LIMIT})
-    return {"url": server_url(), "account": get_settings()["account"], "refmods": result.get("refmods") or [], "types": result.get("types") or []}
+    return {"url": server_url(), "account": get_settings()["account"], "refmods": result.get("refmods") or [],
+            "types": result.get("types") or [], "refpacks": _server_packs()}
 
 
-def server_preview(refmod_id: Any) -> bytes:
-    _, body = _request("GET", f"/api/v1/refmods/{_check_id(refmod_id)}/preview", limit=MAX_PREVIEW_BYTES)
+def server_preview(refmod_id: Any, kind: Any = "") -> bytes:
+    _, body = _request("GET", f"{_shelf(kind)}/{_check_id(refmod_id)}/preview", limit=MAX_PREVIEW_BYTES)
     if not body.startswith(PNG_SIGNATURE):
         raise ServerError("The server sent a preview that is not a PNG picture.")
     return body
 
 
+def _upload_files(path: str) -> Dict[str, Tuple[str, bytes, str]]:
+    """The multipart files of one upload: the ``.safetensors`` file and the preview beside it, when there is one."""
+    with open(path, "rb") as handle:
+        payload = handle.read()
+    files = {"file": (os.path.basename(path), payload, "application/octet-stream")}
+    preview = os.path.splitext(path)[0] + PREVIEW_SUFFIX
+    if os.path.isfile(preview) and os.path.getsize(preview) <= MAX_PREVIEW_BYTES:
+        with open(preview, "rb") as handle:
+            files["preview"] = (os.path.basename(preview), handle.read(), "image/png")
+    return files
+
+
+def _shared_answer(result: Dict[str, Any], key: str) -> Dict[str, Any]:
+    return {key: result.get(key), "duplicate": bool(result.get("duplicate")), "replaced": bool(result.get("replaced")),
+            "status": str(result.get("status") or "approved")}
+
+
+def _upload_pack(entry: Dict[str, Any]) -> Dict[str, Any]:
+    if not entry["labelled"]:
+        raise ValueError(
+            f"'{entry['name']}' is a RefMod bundle without RefPack information, as the RefMod pack's Bundle Save makes, "
+            "so it cannot be shared. Open it with Edit RefPack, save it, and share the saved RefPack.")
+    if entry["size"] > MAX_PACK_UPLOAD_BYTES:
+        raise ValueError(f"'{entry['name']}' is larger than the {MAX_PACK_UPLOAD_BYTES // (1024 * 1024)} MB the server takes.")
+    try:
+        result = _json("POST", "/api/v1/refpacks", data={"name": f"{entry['pack_type']}/{entry['stem']}"}, files=_upload_files(entry["path"]))
+    except ServerError as exc:
+        if exc.status == 404:
+            raise ServerError("This server does not take RefPacks yet.", 404)
+        raise
+    print(f"[VRGDG RefPack] Shared {entry['name']} with {server_url()}")
+    return _shared_answer(result, "refpack")
+
+
 def upload_refmod(name: Any) -> Dict[str, Any]:
-    """Send one of your RefMods (and its preview) to the server. It is shared under the name of your account."""
+    """Send one of your RefMods or RefPacks (and its preview) to the server. It is shared under the name of your account."""
+    pack = find_pack(str(name or ""))
+    if pack:
+        return _upload_pack(pack)
     entry = find_refmod(str(name or ""))
     if not entry:
         raise ValueError(f"No RefMod named '{name}'.")
     if entry["size"] > MAX_UPLOAD_BYTES:
         raise ValueError(f"'{entry['name']}' is larger than the {MAX_UPLOAD_BYTES // (1024 * 1024)} MB the server takes.")
-    with open(entry["path"], "rb") as handle:
-        payload = handle.read()
-    files = {"file": (os.path.basename(entry["path"]), payload, "application/octet-stream")}
-    preview = os.path.splitext(entry["path"])[0] + PREVIEW_SUFFIX
-    if os.path.isfile(preview) and os.path.getsize(preview) <= MAX_PREVIEW_BYTES:
-        with open(preview, "rb") as handle:
-            files["preview"] = (os.path.basename(preview), handle.read(), "image/png")
-    result = _json("POST", "/api/v1/refmods", data={"name": entry["name"]}, files=files)
+    result = _json("POST", "/api/v1/refmods", data={"name": entry["name"]}, files=_upload_files(entry["path"]))
     print(f"[VRGDG RefMod] Shared {entry['name']} with {server_url()}")
-    return {"refmod": result.get("refmod"), "duplicate": bool(result.get("duplicate")), "replaced": bool(result.get("replaced")),
-            "status": str(result.get("status") or "approved")}
+    return _shared_answer(result, "refmod")
 
 
-def delete_server_refmod(refmod_id: Any) -> Dict[str, Any]:
+def delete_server_refmod(refmod_id: Any, kind: Any = "") -> Dict[str, Any]:
     """Take one of your uploads off the server."""
-    _json("DELETE", f"/api/v1/refmods/{_check_id(refmod_id)}")
+    _json("DELETE", f"{_shelf(kind)}/{_check_id(refmod_id)}")
     return {"id": refmod_id}
 
 
-def report_server_refmod(refmod_id: Any, reason: Any = "") -> Dict[str, Any]:
-    """Tell the server a shared RefMod should not be there."""
-    _json("POST", f"/api/v1/refmods/{_check_id(refmod_id)}/report", json_body={"reason": " ".join(str(reason or "").split())[:200]})
+def report_server_refmod(refmod_id: Any, reason: Any = "", kind: Any = "") -> Dict[str, Any]:
+    """Tell the server a shared RefMod or RefPack should not be there."""
+    _json("POST", f"{_shelf(kind)}/{_check_id(refmod_id)}/report", json_body={"reason": " ".join(str(reason or "").split())[:200]})
     return {"id": refmod_id}
 
 
@@ -316,9 +369,67 @@ def _write_beside(path: str, content: bytes) -> None:
     os.replace(temporary, path)
 
 
-def download_refmod(refmod_id: Any) -> Dict[str, Any]:
-    """Add a shared RefMod to your library. Nothing of yours is overwritten: a taken name gets ``(2)``, ``(3)`` and so on."""
+def _pack_from_bytes(name: str, payload: bytes) -> Optional[Dict[str, Any]]:
+    """``pack_entry`` of a file that is still in memory, or None when it is not a usable RefPack."""
+    try:
+        length = int.from_bytes(payload[:8], "little")
+        if len(payload) < 8 or length > len(payload) - 8:
+            return None
+        return pack_entry(name, json.loads(payload[8:8 + length]))
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError, RecursionError):
+        return None
+
+
+def _name_is_taken(root: str, name: str) -> bool:
+    """Whether any RefMod folder has a file or a preview of this library name."""
+    return any(os.path.exists(os.path.join(directory, name + suffix))
+               for directory in [root, *_refmod_dirs()] for suffix in (".safetensors", PREVIEW_SUFFIX))
+
+
+def _download_pack(pack_id: str) -> Dict[str, Any]:
+    """Add a shared RefPack to your library as ``packs/<type>/<name>``."""
+    meta = _json("GET", f"/api/v1/refpacks/{pack_id}").get("refpack")
+    if not isinstance(meta, dict):
+        raise ServerError("That address did not answer like a RefMod server.")
+    stem = clean_stem(meta.get("stem"))
+    _, payload = _request("GET", f"/api/v1/refpacks/{pack_id}/file", limit=MAX_DOWNLOAD_BYTES)
+    digest = hashlib.sha256(payload).hexdigest()
+    if not digest.startswith(pack_id):
+        raise ServerError("The file from the server is damaged. Try again.")
+    # The folder follows the type written in the file, which is checked here, not what the server says about it.
+    entry = _pack_from_bytes(stem, payload)
+    if not entry:
+        raise ServerError("The file from the server is not a RefPack.")
+    preview = None
+    if meta.get("has_preview"):
+        try:
+            preview = server_preview(pack_id, "pack")
+        except ServerError:
+            preview = None
+
+    with _pack_download_lock:
+        for existing in list_packs():
+            if existing["size"] == len(payload) and _same_file(existing["path"], digest):
+                return {"name": existing["name"], "already": True, "renamed": False}
+        root = writable_root()
+        pack_type = entry["pack_type"]
+        chosen, number = stem, 2
+        while _name_is_taken(root, pack_name(pack_type, chosen)):
+            chosen, number = f"{stem} ({number})", number + 1
+        name = pack_name(pack_type, chosen)
+        target = os.path.join(root, PACK_FOLDER, pack_type, chosen)
+        atomic_write_bytes(target + ".safetensors", payload)
+        if preview:
+            atomic_write_bytes(target + PREVIEW_SUFFIX, preview)
+    print(f"[VRGDG RefPack] Added {name} from {server_url()}")
+    return {"name": name, "already": False, "renamed": chosen != stem}
+
+
+def download_refmod(refmod_id: Any, item_kind: Any = "") -> Dict[str, Any]:
+    """Add a shared RefMod or RefPack to your library. Nothing of yours is overwritten: a taken name gets ``(2)``, ``(3)`` and so on."""
     refmod_id = _check_id(refmod_id)
+    if item_kind == "pack":
+        return _download_pack(refmod_id)
     meta = _json("GET", f"/api/v1/refmods/{refmod_id}")["refmod"]
     kind, stem = clean_type(meta.get("type")), clean_stem(meta.get("stem"))
     _, payload = _request("GET", f"/api/v1/refmods/{refmod_id}/file", limit=MAX_DOWNLOAD_BYTES)
@@ -416,7 +527,7 @@ def _register_routes() -> None:
     @instance.routes.get("/vrgdg/refmod/server/preview")
     async def vrgdg_refmod_server_preview(request):
         try:
-            picture = await asyncio.to_thread(server_preview, request.query.get("id", ""))
+            picture = await asyncio.to_thread(server_preview, request.query.get("id", ""), request.query.get("kind", ""))
         except ValueError as exc:
             return web.json_response({"ok": False, "error": str(exc)}, status=400)
         except ServerError as exc:
@@ -429,16 +540,18 @@ def _register_routes() -> None:
 
     @instance.routes.post("/vrgdg/refmod/server/download")
     async def vrgdg_refmod_server_download(request):
-        return await run(download_refmod, (await body_of(request)).get("id"))
+        payload = await body_of(request)
+        return await run(download_refmod, payload.get("id"), payload.get("kind"))
 
     @instance.routes.post("/vrgdg/refmod/server/delete")
     async def vrgdg_refmod_server_delete(request):
-        return await run(delete_server_refmod, (await body_of(request)).get("id"))
+        payload = await body_of(request)
+        return await run(delete_server_refmod, payload.get("id"), payload.get("kind"))
 
     @instance.routes.post("/vrgdg/refmod/server/report")
     async def vrgdg_refmod_server_report(request):
         payload = await body_of(request)
-        return await run(report_server_refmod, payload.get("id"), payload.get("reason"))
+        return await run(report_server_refmod, payload.get("id"), payload.get("reason"), payload.get("kind"))
 
 
 _register_routes()

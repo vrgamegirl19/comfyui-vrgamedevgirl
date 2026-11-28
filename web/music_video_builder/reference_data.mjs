@@ -6,7 +6,7 @@ import { copyTextToClipboard, makeButton, toast } from "./controls.mjs";
 import { sceneConceptPromptText } from "./image_prompts.mjs";
 import { normalizeMiniMaxH3Voice } from "./minimax_h3.mjs";
 import { normalizeBuilderStoryLayer } from "./model_settings.mjs";
-import { isIdentityCard } from "./refmod_labels.mjs";
+import { cleanCardPack, isIdentityCard } from "./refmod_labels.mjs";
 import {
   defaultFluxReferenceBuilder,
   isInstrumentalLyricText,
@@ -226,6 +226,12 @@ export function normalizeFluxReferenceBuilder(value = {}) {
         frames: Math.max(0, Math.trunc(Number(raw.frames) || 0)),
         strength: Number.isFinite(strength) ? Math.min(1, Math.max(0, strength)) : 1,
       };
+      // A RefPack card keeps the pack's parts and which of them it uses.
+      const pack = cleanCardPack(raw.pack);
+      if (pack) {
+        fields.refmod.kind = "pack";
+        fields.refmod.pack = pack;
+      }
     }
     // Clothing cards: the character who wears it, whether it follows that character into every scene, and the set it is picked from.
     fields.wears = String(item.wears || "");

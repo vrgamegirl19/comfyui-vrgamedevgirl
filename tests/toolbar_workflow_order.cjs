@@ -6,7 +6,7 @@ const { functionSource, readBuilderModule } = require('./builder_source.cjs');
 function fixture() {
   const names = [
     'wizardButton', 'autoBuildButton', 'storyboardBuilderButton', 'fluxReferenceBuilderButton',
-    'refModsStudioButton', 'refModsViewerButton', 'lyricMapperButton', 'gemmaRunnerButton', 'promptOptionsButton',
+    'refModsStudioButton', 'refPackStudioButton', 'refModsViewerButton', 'lyricMapperButton', 'gemmaRunnerButton', 'promptOptionsButton',
     'thumbnailButton',
   ];
   const importActions = {
@@ -36,7 +36,7 @@ test('Singing workflow starts with Wizard, Auto Build, Ref Builder, Line Mapping
   c.sync();
   assert.deepEqual(order(), [
     'wizardButton', 'autoBuildButton', 'fluxReferenceBuilderButton', 'lyricMapperButton', 'storyboardBuilderButton',
-    'refModsStudioButton', 'refModsViewerButton', 'gemmaRunnerButton', 'promptOptionsButton', 'thumbnailButton',
+    'refModsStudioButton', 'refPackStudioButton', 'refModsViewerButton', 'gemmaRunnerButton', 'promptOptionsButton', 'thumbnailButton',
   ]);
 });
 
