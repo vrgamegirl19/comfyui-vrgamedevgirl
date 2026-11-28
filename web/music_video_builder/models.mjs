@@ -48,7 +48,7 @@ export const DMAD_MODEL_FILES = [
   },
 ];
 export const VIDEO_BUILDER_CUSTOM_NODES = [
-  { id: "vrgdg", label: "VRGameDevGirl Video Builder", note: "The builder’s own custom-node pack. This is the pack currently providing this interface and its VRGDG nodes.", url: "https://github.com/vrgamegirl19/comfyui-vrgamedevgirl", current: true },
+  { id: "vrgdg", label: "VRGameDevGirl Video Builder", note: "The builder’s own custom-node pack. It provides the VRGDG nodes the render workflows use.", url: "https://github.com/vrgamegirl19/comfyui-vrgamedevgirl", current: true },
   { id: "videohelpersuite", label: "ComfyUI-VideoHelperSuite", note: "Video loading, combining, and output nodes used by the builder workflows.", url: "https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite" },
   { id: "kjnodes", label: "ComfyUI-KJNodes", note: "KJ utility, video, model-loader, and optimization nodes used by LTX and MiniMax workflows.", url: "https://github.com/kijai/ComfyUI-KJNodes" },
   { id: "euler_flow_matching", label: "ComfyUI-EulerFlowMatchingDiscreteScheduler", note: "Required FlowMatchEulerDiscreteScheduler (Custom) node used by Z-Image and Krea image workflows.", url: "https://github.com/erosDiffusion/ComfyUI-EulerDiscreteScheduler" },
@@ -58,6 +58,10 @@ export const VIDEO_BUILDER_CUSTOM_NODES = [
   { id: "mmh3_ultimate_upscale", label: "Comfyui-MMH3-UltimateUpscale", note: "Optional MiniMax H3 advanced upscale node used by the advanced upscale/refinement path.", url: "https://github.com/bbaudio-2025/Comfyui-MMH3-UltimateUpscale" },
   { id: "minimax_h3_audio_t8", label: "comfyui-minimax-h3-audio-T8", note: "Required by MiniMax H3 Ref to Video 2 Pass for audio/video latent separation.", url: "https://github.com/T8mars/comfyui-minimax-h3-audio-T8" },
   { id: "minimax_h3_latent_upscaler", label: "Comfyui_Minimax_h3_latent_Upscaler", note: "Only for ComfyUI older than 0.44.0. ComfyUI 0.44.0 and newer has the MiniMax H3 latent upscaler built in, which the 2 Pass workflows and the experimental video upscaler then use. The latent-upscaler checkpoint must be installed separately either way.", url: "https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler" },
+  { id: "minimax_h3_mod", label: "ComfyUI-MiniMaxH3Mod", note: "Required for RefMods and RefPacks: it creates them and loads them into MiniMax H3 renders.", url: "https://github.com/Luisacaotica/ComfyUI-MiniMaxH3Mod" },
+  { id: "controlnet_aux", label: "comfyui_controlnet_aux", note: "RefPack Studio uses its DWPose node to save a motion clip as a pose video, which is the default for motion parts. The pose models download the first time a clip is converted.", url: "https://github.com/Fannovel16/comfyui_controlnet_aux" },
+  { id: "bexplains_refpacks", label: "BExplains RefPacks", note: "Optional. Needed to export a RefPack in the BExplains format and to run BExplains RefPack workflows.", url: "https://github.com/BExplains/ComfyUI-RefPacks" },
+  { id: "bexplains_h3_refpacks", label: "MiniMax H3 RefPacks (BExplains)", note: "Optional, only for BExplains MiniMax H3 workflows in ComfyUI. The Video Builder does not use it. Needs BExplains RefPacks too.", url: "https://github.com/BExplains/ComfyUI-MiniMax-H3-RefPacks" },
   { id: "nvidia_vfx", label: "nvidia-vfx (RTX Video Super Resolution)", note: "Optional Python library, not a custom node. The MiniMax H3 2 Pass and 3 Pass final resize can use NVIDIA RTX Video Super Resolution (nvidia_rtx_vsr), which needs it and an NVIDIA RTX GPU. Without it the final resize uses lanczos. Installed with pip from NVIDIA’s index (about 800 MB), so it is not part of Install Missing Nodes.", url: "https://pypi.org/project/nvidia-vfx/" },
 ];
 export const ZIMAGE_MODEL_DOWNLOADS = [

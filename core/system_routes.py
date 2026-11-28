@@ -439,6 +439,11 @@ VIDEO_BUILDER_CUSTOM_NODES = {
     # ComfyUI 0.44.0 and newer has this upscaler built in, so the pack is only needed on older ComfyUI ("built_in_since").
     "minimax_h3_latent_upscaler": {"install": "https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler.git", "folders": ("Comfyui_Minimax_h3_latent_Upscaler",),
                                    "built_in_since": MINIMAX_H3_LATENT_UPSCALER_SINCE},
+    "minimax_h3_mod": {"install": "ComfyUI-MiniMaxH3Mod", "folders": ("ComfyUI-MiniMaxH3Mod", "comfyui-minimaxh3mod")},
+    "controlnet_aux": {"install": "comfyui_controlnet_aux", "folders": ("comfyui_controlnet_aux",)},
+    # The BExplains clone instructions use their own folder names, so those count as installed too.
+    "bexplains_refpacks": {"install": "bexplains-refpacks", "folders": ("ComfyUI-RefPacks", "bexplains-refpacks", "BExplains_RefPacks")},
+    "bexplains_h3_refpacks": {"install": "bexplains-h3-refpacks", "folders": ("ComfyUI-MiniMax-H3-RefPacks", "bexplains-h3-refpacks", "BExplains_H3_RefPacks")},
     # A Python library, not a custom node: it is installed with pip from NVIDIA's index (plain PyPI only has a stub that fails
     # to build), and needs no ComfyUI-Manager. "is_installed" tells whether it imports.
     "nvidia_vfx": {"pip": "nvidia-vfx", "index_url": "https://pypi.nvidia.com", "is_installed": nvidia_vsr_available},

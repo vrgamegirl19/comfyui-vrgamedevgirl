@@ -136,6 +136,7 @@ import { normalizeThumbnailIntro } from "./thumbnail_state.mjs";
 import { wireTimelineControls } from "./timeline_events.mjs";
 import { wireKeyboardShortcuts } from "./keyboard_shortcuts.mjs";
 import { buildUpdateBanner, createWhatsNewModal } from "./update_banner.mjs";
+import { startCustomNodesCheck } from "./startup_node_check.mjs";
 import { buildLeftPanel } from "./left_panel.mjs";
 import { createSession } from "./session.mjs";
 import { createSceneOutput } from "./scene_output.mjs";
@@ -921,6 +922,7 @@ export function openBuilder(node, options = {}) {
   positionBuilderResourceMonitor();
   void pollBuilderResources();
   refreshV10UpdateStatus();
+  startCustomNodesCheck({ isOpen: () => overlay.isConnected });
   installFileDropNavigationGuard(shell);
   window.VRGDG_UIThemes?.registerRoot?.(overlay);
 
