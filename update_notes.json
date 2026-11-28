@@ -3,6 +3,49 @@
   "product": "AI Video Builder",
   "releases": [
     {
+      "id": "2026-11-28-v10-0-11-refpacks-startup-node-check",
+      "version": "10.0.11",
+      "date": "2026-11-28",
+      "title": "RefPacks, and an offer to install missing custom nodes",
+      "commit": "b403a048e7b93b6077386280ef4d8d17851ee5f5",
+      "restart_required": true,
+      "guide_url": "https://github.com/vrgamegirl19/comfyui-vrgamedevgirl/blob/main/Workflows/LTX-2_Workflows/Video_Builder/readme.md",
+      "sections": [
+        {
+          "title": "Added",
+          "items": [
+            "RefPacks: one file that holds a character, place or thing in named parts (face and body, outfits, voice, motion, location, style, object). Make and edit them in RefPack Studio. A card uses a RefPack the way it uses a RefMod, and each scene can switch parts on and off. RefPacks need the ComfyUI-MiniMaxH3Mod custom nodes.",
+            "RefPack Studio saves a new motion clip as a stick-figure pose video, so the movement is kept and the filmed person and room are not (needs comfyui_controlnet_aux). It also imports BExplains RefPacks, and the RefMods Viewer can export a pack in that format (needs ComfyUI-RefPacks).",
+            "When the Video Builder opens, it looks for custom node packs it uses that are not installed and offers to install them, then to restart ComfyUI. Nothing installs without a click, and you can tell it not to ask again about a pack.",
+            "Custom Nodes tab: ComfyUI-MiniMaxH3Mod, comfyui_controlnet_aux and the two BExplains RefPacks packs are listed.",
+            "Agents (API and MCP): list and create RefPacks, change the thumbnail and video intro settings, and make thumbnails. A full stitch through the API adds the intro video and thumbnail when they are switched on."
+          ]
+        },
+        {
+          "title": "Improved",
+          "items": [
+            "Prompt writing is told what each RefMod or RefPack part is for: outfits are worn, objects are held or used, a location is the setting and a style gives colour and light only. Clothing, objects and styles are never cast as characters.",
+            "A scene that is not as long as its motion clip gets a warning, with a button that matches the scene to the clip."
+          ]
+        },
+        {
+          "title": "Fixed",
+          "items": [
+            "Clicking a scene in a project that plays each scene's own audio no longer starts playback.",
+            "A RefMod scene rendered through the API now has each reference's label in its prompt, as a render from the Video Builder does."
+          ]
+        },
+        {
+          "title": "Compatibility Notes",
+          "items": [
+            "Restart ComfyUI after updating, then refresh the browser page.",
+            "Existing RefMods and projects render as before. Only a scene that uses a RefPack uses the new VRGDG RefPack Scene Loader node.",
+            "Sharing RefPacks through Server RefMods needs an updated server. Until then the Viewer says the server does not take RefPacks yet."
+          ]
+        }
+      ]
+    },
+    {
       "id": "2026-11-21-v10-0-10-models-installed-ticked-available",
       "version": "10.0.10",
       "date": "2026-11-21",
@@ -127,40 +170,6 @@
             "Restart ComfyUI after updating, then hard-refresh the browser so the revised Video Builder JavaScript is loaded.",
             "NVIDIA RTX Video Super Resolution needs an NVIDIA RTX GPU and the nvidia-vfx library. Without it the final resize uses lanczos.",
             "H3 Studio 0.1.28 carries the same changes."
-          ]
-        }
-      ]
-    },
-    {
-      "id": "2026-11-12-v10-0-6-built-in-h3-latent-upscaler",
-      "version": "10.0.6",
-      "date": "2026-11-12",
-      "title": "ComfyUI's built-in MiniMax H3 latent upscaler",
-      "commit": "8006cca8e033bedc829467cf7993bfdd1f6eb88b",
-      "restart_required": true,
-      "guide_url": "https://github.com/vrgamegirl19/comfyui-vrgamedevgirl/pull/339",
-      "sections": [
-        {
-          "title": "Added",
-          "items": [
-            "The Video Builder's learned latent upscale nodes now use the MiniMax H3 latent upscaler that is built into ComfyUI 0.44.0 and newer, so those versions no longer need the Comfyui_Minimax_h3_latent_Upscaler custom node pack. ComfyUI chooses device and precision there, so the loader's device and precision inputs are ignored.",
-            "The Custom Nodes window reports your ComfyUI version, shows the upscaler pack as Built in on 0.44.0 and newer, and skips it in Install Missing Nodes."
-          ]
-        },
-        {
-          "title": "Improved",
-          "items": [
-            "Older ComfyUI is unchanged: the nodes load the pack's backend as before. Without that pack the error now says to update ComfyUI to 0.44.0 or newer, or install the pack.",
-            "Saved workflows keep working, because the node inputs and outputs are the same on both paths."
-          ]
-        },
-        {
-          "title": "Compatibility Notes",
-          "items": [
-            "Restart ComfyUI after updating.",
-            "Comfyui-MMH3-UltimateUpscale has no built-in replacement and is still required for 2 Pass Advanced.",
-            "The latent-upscaler checkpoint (minimax_h3_latent_upscaler_3d_bf16.safetensors) must be installed separately either way.",
-            "H3 Studio 0.1.27 matches: its Custom Nodes window now asks this pack in ComfyUI, so Install and Install Missing Nodes work from the app."
           ]
         }
       ]

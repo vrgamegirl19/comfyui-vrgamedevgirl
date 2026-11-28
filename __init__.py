@@ -1,7 +1,7 @@
 import importlib
 
-__version__ = "v10.0.10"
-__updated__ = "2026-11-21"
+__version__ = "v10.0.11"
+__updated__ = "2026-11-28"
 
 _VRGDG_SUBMODULES = (
     ".general.lyrics",
