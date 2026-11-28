@@ -4,7 +4,8 @@ import { rtvReferenceImagePayload } from "./image_references.mjs";
 import { hasReferenceImage } from "./llm_runner.mjs";
 import { normalizeMiniMaxH3Mode, normalizeMiniMaxH3Pipeline } from "./minimax_h3.mjs";
 import { loadRefmodLibrary, syncRefmodCards } from "./refmod_card.mjs";
-import { applySceneItemUsers, assignLabels, clothingChoices, composeRefmodItems, sceneSubjectCards, tokenStatusText } from "./refmod_labels.mjs";
+import { applySceneItemUsers, assignLabels, clipSceneEnd, clothingChoices, composeRefmodItems, sceneSubjectCards, tokenStatusText } from "./refmod_labels.mjs";
+import { openScenePackParts } from "./refpack_scene_parts.mjs";
 import { expandSubjectReferencesForRender, normalizeFluxReferenceBuilder } from "./reference_data.mjs";
 import { mediaPathKey } from "./timeline_state.mjs";
 
@@ -21,11 +22,26 @@ export function createMiniMaxReferences({
   activeSegment, autoSaveSessionQuiet, currentVideoMode, firstLastFrameResolvedEndImageSource,
   logicalExtraSubjectsForScene, logicalReferenceSubjects, logicalSubjectIdsForScene,
   miniMaxH3ContinuityReferenceReserved, miniMaxH3ImageReferencePromptItems, miniMaxH3ModeForSegment,
-  miniMaxH3SceneImageIsPromptInspiration, miniMaxH3StartFrameCharacterInfluenceForSegment,
+  miniMaxH3SceneImageIsPromptInspiration, miniMaxH3SettingsForSegment, miniMaxH3StartFrameCharacterInfluenceForSegment,
   openReferenceBuilderTargetChooser, pushHistory, requireActiveSegment, rtvReferenceBehaviorForSegment,
   rtvSceneImageAnchorPayload, sceneDisplayName, sceneReferenceMapValue, segmentImageSource, segmentIndexInfo,
-  state, syncMiniMaxReferenceButtons, updateMiniMaxPromptCharacterStatus,
+  state, syncMiniMaxReferenceButtons, updateMiniMaxPromptCharacterStatus, hasLockedVideo, normalizeSegments, render,
 }) {
+  // Make a scene as long as a movement clip. The next scene starts where this one now ends.
+  function matchSceneToClip(segment, frames) {
+    if (state.timingFrozen || hasLockedVideo(segment)) {
+      toast("This scene's timing is locked. Unlock the timing, or remove its video, to change its length.", true);
+      return;
+    }
+    pushHistory();
+    const end = clipSceneEnd(segment.start, frames);
+    segment.end = end;
+    normalizeSegments(segment);
+    render();
+    autoSaveSessionQuiet?.("scene length");
+    if (Math.abs(Number(segment.end) - end) > 0.02) toast("The next scene limits this one. Move or lengthen the next scene first.", true);
+  }
+
   function referenceBuilderSubjectItemsForSegment(refs = normalizeFluxReferenceBuilder(state.fluxReferenceBuilder), segment = activeSegment()) {
     const normalizedRefs = normalizeFluxReferenceBuilder(refs);
     const rtvAutoUse = currentVideoMode() === "rtv" && (
@@ -197,24 +213,42 @@ export function createMiniMaxReferences({
     // A scene's clothing comes from its scene mapping and from each clothing card's "Worn by" link. The old per-scene
     // clothing choice (segment.refmod_clothing_override) no longer has a control, so it is not applied.
     // The scene's own "worn / used by" choice (Story Builder Scenes tab) replaces a card's "Worn by" link.
-    const items = applySceneItemUsers(composeRefmodItems(subjectCards, [], location, refs.subjects || []), segment?.scene_item_users);
-    return assignLabels(items.filter((item) => item.strength > 0));
+    // A pack card sends the parts the scene (or else the card) switched on.
+    const composed = composeRefmodItems(subjectCards, [], location, refs.subjects || [], {}, segment?.scene_pack_parts);
+    const items = applySceneItemUsers(composed, segment?.scene_item_users);
+    // The scene audio is <Audio 1> in the render, so a pack's voice parts are numbered after it.
+    const sceneAudio = miniMaxH3SettingsForSegment?.(segment)?.audio_mode !== "built_in_audio";
+    return assignLabels(items.filter((item) => item.strength > 0), false, sceneAudio);
+  }
+
+  // The cards of a scene that use a RefPack, whether or not any of their parts are switched on.
+  function miniMaxScenePackCards(segment) {
+    const refs = normalizeFluxReferenceBuilder(state.fluxReferenceBuilder);
+    const subjectCards = sceneSubjectCards(segment, referenceBuilderSubjectItemsForSegment(refs, segment));
+    const locationId = String(sceneReferenceMapValue(refs.scene_map, segment) || "").trim();
+    const location = locationId ? (refs.locations || []).find((item) => String(item?.id || "") === locationId) : null;
+    return [...subjectCards, location].filter((card) => card?.source === "refmod" && card.refmod?.pack);
   }
 
   // RefMod items in the shape the prompt writer expects for reference images. The "image path" is a marker
   // (refmod://name) so the existing ordering, de-duplication and signature code keeps working without a picture.
+  // A pack's movement and voice are not pictures of anybody or anything, so the writer is not given them as subjects:
+  // they are placed when the labels are attached. Both sort last, so the numbering of the others does not move.
   function miniMaxRefmodPromptItemsForSegment(segment) {
-    return miniMaxRefmodItemsForSegment(segment).map((item) => ({
-      key: item.key,
-      kind: item.category === "background" ? "location" : item.category === "extra" ? "extra" : "subject",
-      source_id: item.card_id,
-      label: item.name,
-      name: item.name,
-      description: item.description,
-      reference_image_type: "single",
-      refmod: item,
-      image: { path: `refmod://${item.mod_name}`, data: "", name: item.mod_name },
-    }));
+    return miniMaxRefmodItemsForSegment(segment).filter((item) => item.category !== "motion" && item.category !== "voice").map((item) => {
+      const mod = item.pack ? `${item.mod_name}#${item.parts.join("+")}` : item.mod_name;
+      return {
+        key: item.key,
+        kind: item.category === "background" ? "location" : item.category === "extra" ? "extra" : "subject",
+        source_id: item.card_id,
+        label: item.name,
+        name: item.name,
+        description: item.description,
+        reference_image_type: item.count > 1 ? "multi_view" : "single",
+        refmod: item,
+        image: { path: `refmod://${mod}`, data: "", name: item.mod_name },
+      };
+    });
   }
 
   function miniMaxOrderedImageReferenceItemsForSegment(segment, mode = miniMaxH3ModeForSegment(segment)) {
@@ -409,6 +443,24 @@ export function createMiniMaxReferences({
     }
     const segment = requireActiveSegment();
     if (!segment) return;
+    // In the RefMod pipeline a scene's references come from its mapping. What is chosen here is what its RefPacks send.
+    if (isRefmodPipeline()) {
+      const packCards = miniMaxScenePackCards(segment);
+      if (packCards.length) {
+        openScenePackParts({
+          segment, sceneName: sceneDisplayName(segment, segmentIndexInfo?.(segment)?.index), cards: packCards,
+          sceneSeconds: () => Math.max(0, Number(segment.end || 0) - Number(segment.start || 0)),
+          matchClip: (frames) => matchSceneToClip(segment, frames),
+          limit: MAX_SCENE_REFERENCES, countNow: () => miniMaxRefmodItemsForSegment(segment).length,
+          onChange: () => {
+            updateMiniMaxPromptCharacterStatus?.();
+            syncMiniMaxReferenceButtons?.();
+            autoSaveSessionQuiet?.("RefPack parts");
+          },
+        });
+        return;
+      }
+    }
     const refs = normalizeFluxReferenceBuilder(state.fluxReferenceBuilder);
     const forcedExtraKeys = new Set(miniMaxForcedExtraReferenceKeysForSegment(segment, refs));
     const catalog = miniMaxReferenceBuilderCatalog(refs).filter((item) => item.kind !== "extra" || forcedExtraKeys.has(item.key));

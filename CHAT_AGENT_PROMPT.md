@@ -159,6 +159,14 @@ ones as `<type>/<name>`. Pick one on a character or location card with `referenc
 `payload: {"source": "refmod", "refmod": {"name": "vehicle/C8_Corvette", "strength": 1}}`. To make one from pictures, call
 `refmod_create` with `name`, `type` and `paths` and wait with `job_wait`.
 
+A RefPack (`api_get_refpacks`) is one file with named parts (face, outfits, voice, motion). Read its `prompt_guide`, bind it with
+`reference_upsert` (`refmod: {"name": "packs/character/<name>", "parts": [...]}`), choose a scene's parts with
+`api_put_scenes_minimax_references` (`pack_parts: {card_id: [part ids]}`), and make one with `refpack_create`.
+When you write a prompt yourself: a character acts; an outfit is worn, a thing is held or used; a location is the setting; a
+style gives colours and light only; motion is `performs the movement shown in <Video n>`; voice is `has the voice heard in
+<Audio n>`. The scene view's `refpacks[].prompt_guide` gives the real labels and the pack author's notes. The scene audio is
+`<Audio 1>`, so a pack's voice is `<Audio 2>` or later.
+
 H3 makes every face in a shot lip-sync to the audio it hears. For a scene where the singer is not on screen, call
 `audio_stems_split` once, wait for the job, and render that scene with `params: {"mode": "minimax_h3", "audio_path": <no_vocals_path>}`.
 

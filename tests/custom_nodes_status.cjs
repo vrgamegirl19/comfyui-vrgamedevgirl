@@ -61,6 +61,23 @@ test('the built-in line names the ComfyUI version it came with and the one in us
   assert.equal(c.builtInLine(undefined, '0.43.0'), '');
 });
 
+test('the Builder pack is Included unless the server says it is missing', () => {
+  const c = load();
+  const own = { id: 'vrgdg', current: true };
+  assert.deepEqual(plain(c.nodeBadge(own, { installed: false })), { text: 'Missing', kind: 'missing' });
+  assert.deepEqual(plain(c.installButtonState(own, { installed: false }, true)), { text: 'Install', disabled: false });
+  assert.deepEqual(plain(c.installButtonState(own, { installed: true }, true)), { text: 'Included', disabled: true });
+});
+
+test('at startup the missing packs are offered once ComfyUI says what is installed, without the ones set aside', () => {
+  const c = load();
+  const nodes = [{ id: 'kjnodes', installed: true }, { id: 'gguf', installed: false }, { id: 'ltxvideo', installed: false }, builtInStatus, { id: 'nvidia_vfx', installed: false, source: 'pip' }];
+  assert.equal(c.startupMissingIds(null), null);
+  assert.equal(c.startupMissingIds({ custom_nodes_dir: '', nodes }), null);
+  assert.deepEqual(plain(c.startupMissingIds({ custom_nodes_dir: 'C:/ComfyUI/custom_nodes', nodes })), ['gguf', 'ltxvideo']);
+  assert.deepEqual(plain(c.startupMissingIds({ custom_nodes_dir: 'C:/ComfyUI/custom_nodes', nodes }, ['ltxvideo'])), ['gguf']);
+});
+
 test('the button of a card is Included, Built in, Reinstall or Install, and needs the Manager only to install', () => {
   const c = load();
   const state = (item, status, manager) => plain(c.installButtonState(item, status, manager));

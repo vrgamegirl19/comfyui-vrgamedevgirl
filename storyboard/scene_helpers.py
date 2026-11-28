@@ -166,6 +166,42 @@ def _normalize_reference_image(value):
     }
 
 
+def _card_pack_fields(pack):
+    """The pack part of a card's RefMod, cleaned, or None. Twin of ``cleanCardPack`` in refmod_labels.mjs."""
+    if not isinstance(pack, dict) or not isinstance(pack.get("parts"), list):
+        return None
+
+    def whole(value):
+        try:
+            return max(0, int(float(value)))
+        except (TypeError, ValueError, OverflowError):
+            return 0
+
+    parts = []
+    for part in pack["parts"]:
+        if not isinstance(part, dict) or not str(part.get("id") or "").strip():
+            continue
+        kind = str(part.get("kind") or "").strip()
+        parts.append({
+            "id": _clean_scene_text(part.get("id"), 80),
+            "role": _clean_scene_text(part.get("role"), 40),
+            "label": _clean_scene_text(part.get("label"), 120),
+            "description": _clean_scene_text(part.get("description"), 1000),
+            "default": part.get("default") is not False,
+            "kind": kind if kind in ("image", "video", "audio") else "image",
+            "count": max(1, whole(part.get("count"))),
+            "tokens": whole(part.get("tokens")),
+            **({"pose": True} if part.get("pose") is True else {}),
+            **({"frames": whole(part.get("frames"))} if whole(part.get("frames")) else {}),
+        })
+    cleaned = {"type": _clean_scene_text(pack.get("type"), 40), "parts": parts}
+    if str(pack.get("notes") or "").strip():
+        cleaned["notes"] = _clean_scene_text(pack.get("notes"), 4000)
+    if isinstance(pack.get("on"), list):
+        cleaned["on"] = [_clean_scene_text(item, 80) for item in pack["on"] if str(item or "").strip()]
+    return cleaned
+
+
 def _refmod_card_fields(item):
     """The RefMod part of a Reference Builder card (source, saved RefMod, type, clothing link), or {} for other cards.
 
@@ -194,6 +230,9 @@ def _refmod_card_fields(item):
             "strength": min(1.0, max(0.0, number(refmod.get("strength", 1.0), 1.0))),
         },
     }
+    pack = _card_pack_fields(refmod.get("pack"))
+    if pack:
+        fields["refmod"].update(kind="pack", pack=pack)
     reference_type = str(item.get("reference_type") or "").strip()
     if reference_type:
         fields["reference_type"] = _clean_scene_text(reference_type, 40)

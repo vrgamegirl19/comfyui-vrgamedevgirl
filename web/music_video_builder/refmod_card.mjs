@@ -2,6 +2,10 @@ import { api } from "../../../scripts/api.js";
 import { BUILDER_FONT_STACK } from "./constants.mjs";
 import { toast } from "./controls.mjs";
 import { DEFAULT_QUALITY, QUALITY_PRESETS } from "./refmod_trim.mjs";
+import { packPartsForCard } from "./refmod_labels.mjs";
+import {
+  isPackEntry, packCardRefmod, packLibraryEntry, packSummary, partSummary, referenceTypeForPack, setCardPart, syncPackCard,
+} from "./refpack_data.mjs";
 
 // The RefMod part of a Reference Builder card: choose a saved RefMod instead of an image, set how strongly it is used,
 // and (for clothing) say who wears it. Used by the subject and location cards in the RefMod pipeline.
@@ -32,11 +36,12 @@ let libraryPromise = null; // the latest read of the library, settled or not
 let libraryInFlight = null; // the read in flight, shared by every load made while it runs
 let lastLibrary = []; // the last list read successfully, kept when a later read fails
 
+// RefPacks come in the same answer and are listed with the RefMods. An older server sends none.
 function readRefmodLibrary() {
   const request = api.fetchApi("/vrgdg/refmod/library")
     .then((response) => response.json())
     .then((result) => {
-      const library = result?.ok ? result.refmods || [] : [];
+      const library = result?.ok ? [...(result.refmods || []), ...(result.refpacks || []).map(packLibraryEntry)] : [];
       if (libraryPromise === request) lastLibrary = library;
       return library;
     })
@@ -74,6 +79,10 @@ export function syncRefmodCards(cards, library) {
     const refmod = card?.refmod;
     const entry = refmod && typeof refmod === "object" ? byName.get(refmod.name) : null;
     if (!entry) continue;
+    if (isPackEntry(entry)) {
+      changed = syncPackCard(card, entry) || changed;
+      continue;
+    }
     const kind = entry.kind === "image" ? "image" : "video";
     if (refmod.kind === kind && refmod.tokens === entry.tokens && refmod.frames === entry.frames) continue;
     Object.assign(refmod, { kind, tokens: entry.tokens, frames: entry.frames });
@@ -114,7 +123,8 @@ function makeNativeSelect(options, value) {
 //   kind:       "subject" or "location"
 //   characters: the character cards (for the "worn by" choice on clothing)
 //   onChange:   called after a change; pass true when the card layout should be rebuilt
-export function buildRefmodPicker({ item, kind = "subject", characters = [], onChange = () => {} }) {
+//   onCombine:  offered on a character's card with a single RefMod, to put its RefMods into one RefPack
+export function buildRefmodPicker({ item, kind = "subject", characters = [], onChange = () => {}, onCombine = null }) {
   const panel = document.createElement("div");
   panel.style.cssText = "border:1px solid #155e75;border-radius:7px;background:#06202e;padding:10px;display:flex;flex-direction:column;gap:10px;";
 
@@ -310,9 +320,52 @@ Replace it?`)) return;
   useDescription.type = "button";
   useDescription.textContent = "Use the RefMod's description";
   useDescription.style.cssText = "align-self:flex-start;border:1px solid #3f3f46;border-radius:6px;background:#27272a;color:#f4f4f5;font-size:11px;font-weight:600;padding:5px 9px;cursor:pointer;";
-  controls.append(labelled("RefMod", modSelect), info, strengthField, useDescription);
+  const partList = document.createElement("div");
+  partList.style.cssText = "display:none;flex-direction:column;gap:4px;border-top:1px solid #155e75;padding-top:8px;";
+  controls.append(labelled("RefMod or RefPack", modSelect), info, partList, strengthField, useDescription);
   body.append(preview, controls);
   panel.append(body);
+  if (onCombine && kind === "subject" && item.refmod?.name && !item.refmod.pack
+      && ["character", "creature"].includes(String(item.reference_type || "character"))) {
+    const combine = document.createElement("button");
+    combine.type = "button";
+    combine.textContent = "Combine into a RefPack";
+    combine.title = "Make one RefPack from this RefMod and the clothing and objects this character wears or uses.";
+    combine.style.cssText = useDescription.style.cssText;
+    combine.style.display = "";
+    combine.onclick = () => onCombine();
+    controls.append(combine);
+  }
+
+  // A RefPack carries several parts. The card says which ones its scenes use; a scene can still choose others.
+  const showParts = (entry) => {
+    const pack = item.refmod?.pack;
+    partList.replaceChildren();
+    partList.style.display = pack && isPackEntry(entry) ? "flex" : "none";
+    if (!pack || !isPackEntry(entry)) return;
+    const title = document.createElement("div");
+    title.style.cssText = "font-size:11px;color:#cbd5e1;font-weight:600;";
+    title.textContent = "Parts this card uses (each one counts as a scene reference)";
+    partList.append(title);
+    const on = new Set(packPartsForCard(item).map((part) => part.id));
+    for (const part of pack.parts) {
+      const row = document.createElement("label");
+      row.style.cssText = "display:flex;align-items:center;gap:7px;font-size:11px;color:#e2e8f0;cursor:pointer;";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = on.has(part.id);
+      box.onchange = () => {
+        setCardPart(item, part.id, box.checked);
+        refreshInfo();
+        onChange(false);
+      };
+      const label = document.createElement("span");
+      label.textContent = `${part.label || part.id} (${part.role}) · ${partSummary(part)}`;
+      label.title = part.description || "";
+      row.append(box, label);
+      partList.append(row);
+    }
+  };
 
   let entries = [];
   const current = () => entries.find((entry) => entry.name === item.refmod?.name) || null;
@@ -320,8 +373,9 @@ Replace it?`)) return;
   const refreshInfo = () => {
     const entry = current();
     const chosen = item.refmod;
+    showParts(entry);
     if (!chosen) {
-      info.textContent = "Pick a RefMod for this card.";
+      info.textContent = "Pick a RefMod or RefPack for this card.";
       preview.replaceChildren(document.createTextNode("No preview"));
       strengthField.style.opacity = "0.5";
       useDescription.style.display = "none";
@@ -335,8 +389,10 @@ Replace it?`)) return;
       return;
     }
     info.style.color = "#a5f3fc";
-    info.textContent = `${entry.kind === "image" ? "Single image" : `${entry.frames} frames`} · ${entry.canvas[0]}x${entry.canvas[1]} · ${entry.tokens.toLocaleString()} tokens`
-      + (entry.kind === "image" ? " · labelled <Picture n>" : " · labelled <Video n>");
+    info.textContent = isPackEntry(entry)
+      ? `RefPack · ${packSummary(entry)} · ${(item.refmod.tokens || 0).toLocaleString()} tokens switched on`
+      : `${entry.kind === "image" ? "Single image" : `${entry.frames} frames`} · ${entry.canvas[0]}x${entry.canvas[1]} · ${entry.tokens.toLocaleString()} tokens`
+        + (entry.kind === "image" ? " · labelled <Picture n>" : " · labelled <Video n>");
     useDescription.style.display = entry.description ? "" : "none";
     preview.replaceChildren();
     if (entry.has_preview) {
@@ -371,10 +427,17 @@ Replace it?`)) return;
       return;
     }
     const previousStrength = item.refmod?.strength ?? 1;
-    item.refmod = {
-      name: entry.name, folder: entry.folder, type: entry.type, kind: entry.kind === "image" ? "image" : "video",
-      tokens: entry.tokens, frames: entry.frames, strength: previousStrength,
-    };
+    if (isPackEntry(entry)) {
+      const blank = isPlaceholderName(item.name);
+      item.refmod = packCardRefmod(entry, item.refmod);
+      // A new card takes the type the pack was made as.
+      if (kind === "subject" && blank) item.reference_type = referenceTypeForPack(entry.pack_type);
+    } else {
+      item.refmod = {
+        name: entry.name, folder: entry.folder, type: entry.type, kind: entry.kind === "image" ? "image" : "video",
+        tokens: entry.tokens, frames: entry.frames, strength: previousStrength,
+      };
+    }
     // A new card takes the RefMod's name and description, so nothing has to be typed or described again.
     if (isPlaceholderName(item.name)) item.name = prettyName(entry.name);
     if (!String(item.description || "").trim() && entry.description) item.description = entry.description;
@@ -393,10 +456,13 @@ Replace it?`)) return;
     const folders = new Set(refmodFoldersFor(item, kind));
     entries = library;
     // A RefMod saved loose in models/refmods has no folder, so its saved type places it.
-    const choices = library.filter((entry) => folders.has(entry.folder || entry.type) || entry.name === item.refmod?.name);
+    const choices = library.filter((entry) => (entry.folders || [entry.folder || entry.type]).some((folder) => folders.has(folder))
+      || entry.name === item.refmod?.name);
     const options = [
-      [choices.length ? "(choose a RefMod)" : `No RefMods in ${[...folders].join(" or ")} yet. Make one in RefMods Studio.`, ""],
-      ...choices.map((entry) => [`${prettyName(entry.name)}  ·  ${entry.folder}  ·  ${entry.tokens.toLocaleString()} tokens`, entry.name]),
+      [choices.length ? "(choose a RefMod or RefPack)" : `No RefMods in ${[...folders].join(" or ")} yet. Make one in RefMods Studio.`, ""],
+      ...choices.map((entry) => [isPackEntry(entry)
+        ? `${entry.title}  ·  RefPack  ·  ${(entry.features || []).join(", ")}`
+        : `${prettyName(entry.name)}  ·  ${entry.folder}  ·  ${entry.tokens.toLocaleString()} tokens`, entry.name]),
     ];
     // Leave an open dropdown alone when nothing changed.
     const signature = JSON.stringify(options);

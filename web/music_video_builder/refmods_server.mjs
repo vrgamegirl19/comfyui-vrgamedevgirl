@@ -7,6 +7,8 @@ import { isWebAddress, providerLabel } from "./refmods_viewer_data.mjs";
 // reads it through the Builder's own routes under /vrgdg/refmod/server, so this page never talks to the server directly and
 // the sign-in token stays on this computer. The server wants a sign-in with GitHub or Discord: the dialog below starts it,
 // opens the sign-in page in the browser and waits until the person has finished there.
+// RefPacks are shared the same way. Sharing needs only the name, and the backend sees that it is a pack. The calls about
+// something already on the server take its `kind`, where "pack" is a RefPack and anything else a RefMod.
 
 async function call(path, options) {
   let response;
@@ -34,10 +36,10 @@ export const pollSignIn = () => post("/vrgdg/refmod/server/signin/poll");
 export const signOut = () => post("/vrgdg/refmod/server/signout");
 export const loadServerLibrary = () => call("/vrgdg/refmod/server/library");
 export const shareRefmod = (name) => post("/vrgdg/refmod/server/upload", { name });
-export const addServerRefmod = (id) => post("/vrgdg/refmod/server/download", { id });
-export const removeServerRefmod = (id) => post("/vrgdg/refmod/server/delete", { id });
-export const reportServerRefmod = (id, reason) => post("/vrgdg/refmod/server/report", { id, reason });
-export const serverPreviewUrl = (id) => api.apiURL(`/vrgdg/refmod/server/preview?id=${encodeURIComponent(id)}`);
+export const addServerRefmod = (id, kind) => post("/vrgdg/refmod/server/download", { id, kind });
+export const removeServerRefmod = (id, kind) => post("/vrgdg/refmod/server/delete", { id, kind });
+export const reportServerRefmod = (id, reason, kind) => post("/vrgdg/refmod/server/report", { id, reason, kind });
+export const serverPreviewUrl = (id, kind) => api.apiURL(`/vrgdg/refmod/server/preview?id=${encodeURIComponent(id)}${kind === "pack" ? "&kind=pack" : ""}`);
 
 const FIELD_STYLE = `display:flex;flex-direction:column;gap:5px;font-family:${BUILDER_FONT_STACK};font-size:12px;color:#d4d4d8;font-weight:500;`;
 const HINT_STYLE = "font-size:11px;color:#a1a1aa;line-height:1.4;";
@@ -246,8 +248,8 @@ export function openServerDialog({ title = "Server settings", message = [], conf
   });
 }
 
-// Asks why a shared RefMod is being reported. Resolves the reason (it may be empty), or null when cancelled.
-export function askReportReason({ title = "Report this RefMod", message = [] } = {}) {
+// Asks why a shared RefMod or RefPack is being reported. Resolves the reason (it may be empty), or null when cancelled.
+export function askReportReason({ title = "Report this RefMod", message = [], noun = "RefMod" } = {}) {
   return new Promise((resolve) => {
     const { backdrop, box } = modal(title, message);
     const reason = element(
@@ -255,7 +257,7 @@ export function askReportReason({ title = "Report this RefMod", message = [] } =
       `width:100%;box-sizing:border-box;min-height:76px;resize:vertical;background:#18181b;color:#fafafa;border:1px solid #3f3f46;border-radius:6px;padding:8px 10px;font-family:${BUILDER_FONT_STACK};font-size:13px;`,
     );
     reason.maxLength = 200;
-    reason.placeholder = "Why? For example: this is not a RefMod I would expect here.";
+    reason.placeholder = `Why? For example: this is not a ${noun} I would expect here.`;
     const actions = element("div", "display:grid;grid-template-columns:1fr 1fr;gap:8px;");
     const cancel = makeButton("Cancel");
     const send = makeButton("Send report", "primary");

@@ -49,7 +49,7 @@ function fixture(audioMode = 'input_audio', pipeline = 'standard', structured = 
   for (const name of ['miniMaxH3CleanSubjectNoun', 'miniMaxH3ReferenceSceneGroundingContract', 'miniMaxH3CompactReferenceShots', 'miniMaxH3CharacterReferenceBindings', 'miniMaxH3OfficialShotPlan',
     'miniMaxH3OfficialReferencePlan', 'miniMaxH3CombinedSubjectPlan', 'miniMaxH3OfficialAudioDefinition',
     'miniMaxH3OfficialSummary', 'miniMaxH3VideoStyleParts', 'miniMaxH3OpeningStyle', 'miniMaxH3DetailedOpening', 'miniMaxH3OfficialSoundscape',
-    'miniMaxH3OfficialMusic', 'isRefmodPipelineActive', 'relabelRefmodPrompt',
+    'miniMaxH3OfficialMusic', 'isRefmodPipelineActive', 'refmodSceneItems', 'relabelRefmodPrompt',
     'miniMaxH3OfficialReferencePrompt', 'miniMaxH3ReferenceCompositionLeak', 'assertValidMiniMaxH3FinalPrompt',
     'miniMaxH3RefmodRoleText', 'repairRefmodShotDescriptions',
     'assembleMiniMaxH3OfficialPromptFromCreative', 'miniMaxH3PromptCharacterBudget']) {

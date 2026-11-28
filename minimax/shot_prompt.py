@@ -666,6 +666,14 @@ def _compact_description(text: str, limit: int) -> str:
     return re.sub(r"[.;,\s]+$", "", window[: cut if cut > 0 else limit]).strip()
 
 
+def _one_of_several_outfits(item: Dict[str, Any], items: List[Dict[str, Any]]) -> bool:
+    """True for a RefMod garment whose wearer has another garment in the scene, so it is not on in every shot."""
+    mod = item.get("refmod") or {}
+    return mod.get("category") == "clothing" and sum(
+        1 for other in items if (other.get("refmod") or {}).get("category") == "clothing"
+        and other["refmod"].get("wears") == mod.get("wears")) > 1
+
+
 def reference_frame(items: List[Dict[str, Any]], cut_plan: Dict[str, Any], style: str, audio_mode: str,
                     audio_direction: str = "") -> Dict[str, str]:
     """The text a reference-to-video prompt needs around its ``detailed_description`` section.
@@ -709,7 +717,11 @@ def reference_frame(items: List[Dict[str, Any]], cut_plan: Dict[str, Any], style
             keep = "reference identity, face, hair, wardrobe, and accessories" if kind == "subject" else "identity and wardrobe"
         else:
             keep = (_compact_description(item.get("description"), 140) or name) + " and its reference identity"
-        retention.append(f"{label} (appears in {shots}): fully_preserved - {keep} remain consistent.")
+        if _one_of_several_outfits(item, items):
+            retention.append(f"{label} (in the shots that show it): fully_preserved - the garments, fabrics, colours and "
+                             "fit remain consistent while worn.")
+        else:
+            retention.append(f"{label} (appears in {shots}): fully_preserved - {keep} remain consistent.")
         featuring.append(f"{label} ({name})")
     tasks = []
     if any(str(i.get("kind")) == "start_frame" for i in items):
@@ -799,10 +811,14 @@ def reference_labels(items: List[Dict[str, Any]]) -> List[Dict[str, str]]:
         if kind in ("start_frame", "end_frame"):
             continue
         number += 1
+        # A RefMod that is clothing, a thing or a style is never one of the people, so it is never told to sing.
+        category = str((item.get("refmod") or {}).get("category") or "")
+        if category not in ("clothing", "object", "style"):
+            category = "location" if kind == "location" else ("extra" if kind == "extra" else "subject")
         labels.append({
             "label": f"<Subject {number}>",
             "picture": f"<Picture {index}>",
-            "kind": "location" if kind == "location" else ("extra" if kind == "extra" else "subject"),
+            "kind": category,
             "name": str(item.get("label") or item.get("name") or "").strip(),
         })
     return labels
@@ -928,6 +944,17 @@ def ensure_quoted_lyrics(descriptions: List[str], lyric_text: str, performer: st
         base = description.rstrip()
         result.append(f"{base} {sentence}" if base else sentence)
     return result
+
+
+def speaking_wording(description: str, built_in_audio: bool) -> str:
+    """A speaking scene's shot says its ``<d>`` lines instead of singing them.
+
+    ``sings <d>`` becomes ``says <d>``, a ``singing`` delivery mark inside the tag becomes ``speaking``, and with built-in
+    audio (nothing to sync to) `` in sync with <Audio 1>`` is dropped. Twin of the app's ``speaking_wording``.
+    """
+    text = re.sub(r"\bsings(\s+<d>)", r"says\1", description, flags=re.I)
+    text = re.sub(r"(<d>\[[^\]]*?)\bsinging\b", r"\1speaking", text, flags=re.I)
+    return re.sub(r"\s+in sync with <Audio 1>", "", text, flags=re.I) if built_in_audio else text
 
 
 def last_shot_text(saved_prompt: str, limit: int = 700) -> str:
@@ -1190,6 +1217,9 @@ def build_shot_task(
     continuity: str = "",
     storyboard_context: str = "",
     cues: Optional[List[Dict[str, Any]]] = None,
+    reference_blocks: Optional[List[str]] = None,
+    performance_mode: str = "singing",
+    dialogue: Optional[List[Dict[str, Any]]] = None,
 ) -> str:
     """The ``MiniMax H3 shot-description task`` text the saved instruction expects.
 
@@ -1209,6 +1239,18 @@ def build_shot_task(
     def compact(value: Any, limit: int = 900) -> str:
         text = re.sub(r"\s+", " ", str(value or "")).strip()
         return text[:limit].rstrip() + "..." if len(text) > limit else text
+
+    # A speaking scene talks instead of sings: only the assigned speakers speak, in the order of their lines.
+    speaking = performance_mode == "speaking" and bool(lyric_text) and not visual_only and not no_character
+    dialogue_rows = [row for row in dialogue or [] if str(row.get("text") or "").strip()
+                     and str(row.get("type") or "dialogue") != "instrumental"]
+
+    def speaker_label(name: Any) -> str:
+        key = str(name or "").strip().lower()
+        return next((item["label"] for item in cast
+                     if key and item["name"] and item["name"].strip().lower() == key), "")
+
+    speaker_labels = {label for label in (speaker_label(row.get("speaker_name")) for row in dialogue_rows) if label}
 
     def labelize(value: Any) -> str:
         text = str(value or "")
@@ -1256,6 +1298,10 @@ def build_shot_task(
         for item in cast:
             if visual_only or not lyric_text:
                 role = "does not sing, speak, or lip sync; acts and reacts silently with a relaxed closed mouth"
+            elif speaking and speaker_labels:
+                role = ("SPEAKS only its own assigned lines from the Exact dialogue order, with visible lip sync"
+                        if item["label"] in speaker_labels
+                        else "does not speak or lip sync; listens and reacts silently with a relaxed closed mouth")
             elif audio_mode == "built_in_audio":
                 role = "SINGS and lip-syncs the exact lyric line with visible mouth, lip, and jaw movement"
             else:
@@ -1265,6 +1311,8 @@ def build_shot_task(
         lines.append("ONLY THESE PEOPLE APPEAR — MANDATORY: " + ", ".join(f"{i['label']} ({i['name'] or 'mapped subject'})" for i in cast)
                      + ". No other person, hand, arm, shadow, reflection, silhouette, or crowd appears in any shot.")
         parts.append("\n".join(lines))
+    # RefMod scenes: how clothing, things, RefPack parts and styles are used (reference_prompting.writer_blocks).
+    parts.extend(block for block in reference_blocks or [] if block)
     parts.append(f"Camera speed: {camera_speed:g}/10{' - ' + compact(camera_guidance, 240) if camera_guidance else ''}.")
     parts.append(f"Character speed: {character_speed:g}/10{' - ' + compact(character_guidance, 240) if character_guidance else ''}.")
     if camera_speed >= 7:
@@ -1273,6 +1321,17 @@ def build_shot_task(
         parts.append("Vocal performance: no visible character / no lip sync. Do not invent a visible singer or speaker.")
     elif visual_only or not lyric_text:
         parts.append("Vocal performance: no exact lyric is assigned to this scene. Do not add singing, speaking, or lip sync.")
+    elif speaking:
+        audible = (" Show clear, natural mouth, lip, jaw, and facial movement synchronized to the audible speech."
+                   if audio_mode == "built_in_audio" else "")
+        parts.append("Vocal performance: speaking with exact dialogue lip sync. Use the stable visible subject label, and "
+                     "place every spoken cue inside <d>[English] exact words with final punctuation.</d>. Mention the "
+                     f"visible speaking action naturally in the shot descriptions. The characters speak; they never sing.{audible}")
+        order = [f"{number}. {speaker_label(row.get('speaker_name')) or str(row.get('speaker_name') or '').strip() or 'The assigned speaker'}"
+                 f" says exactly: \u201c{str(row.get('text') or '').strip()}\u201d"
+                 for number, row in enumerate(dialogue_rows, start=1)]
+        parts.append("Exact dialogue order:\n" + ("\n".join(order) if order
+                                                  else f"The assigned speaker says exactly: \"{compact(lyric_text)}\""))
     elif cues:
         parts.append("TIMED VOCAL CUES ONLY: Follow the timed singer/shot contract exactly. Never place, anticipate, continue, or repeat a lyric in an "
                      "instrumental shot. A performer sings only inside the specifically assigned vocal cue shot.")
@@ -1309,7 +1368,12 @@ def build_shot_task(
     if str(storyboard_context or "").strip():
         parts.append(f"Storyboard Builder context:\n{str(storyboard_context).strip()}")
     pictures = [f"{l['picture']}" for l in labels]
-    if pictures:
+    if reference_blocks is not None and labels:
+        # A RefMod's real label depends on what it holds, so the writer only gets the subject labels.
+        from .reference_prompting import subject_labels_line
+
+        parts.append(subject_labels_line([item["label"] for item in labels]))
+    elif pictures:
         parts.append(f"Available renderer reference labels: {', '.join(pictures)}. Do not define labels in the shot text.")
         parts.append("Renderer picture assignments for planning only:\n" + "\n".join(
             f"{item['picture']}: {item['label']} ({item['name']}), {item['kind']} reference." for item in labels))

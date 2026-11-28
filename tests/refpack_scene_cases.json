@@ -1,0 +1,447 @@
+[
+  {
+    "name": "a pack gives its default parts: face joins the card, the coat is clothing the character wears",
+    "subjects": [
+      {
+        "id": "s1",
+        "name": "Gabriel",
+        "reference_type": "character",
+        "source": "refmod",
+        "description": "The singer.",
+        "refmod": {
+          "name": "packs/character/Gabriel",
+          "kind": "pack",
+          "tokens": 2240,
+          "strength": 1.0,
+          "pack": {
+            "type": "character",
+            "parts": [
+              {
+                "id": "face",
+                "role": "identity",
+                "label": "Face",
+                "description": "",
+                "default": true,
+                "kind": "image",
+                "count": 1,
+                "tokens": 576
+              },
+              {
+                "id": "coat",
+                "role": "outfit",
+                "label": "Warm coat",
+                "description": "Black wool coat.",
+                "default": true,
+                "kind": "image",
+                "count": 4,
+                "tokens": 1664
+              },
+              {
+                "id": "suit",
+                "role": "outfit",
+                "label": "Suit",
+                "description": "",
+                "default": false,
+                "kind": "image",
+                "count": 1,
+                "tokens": 576
+              },
+              {
+                "id": "voice",
+                "role": "voice",
+                "label": "Voice",
+                "description": "",
+                "default": false,
+                "kind": "audio",
+                "count": 1,
+                "tokens": 756
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "location": {
+      "id": "l1",
+      "name": "Stoop",
+      "source": "refmod",
+      "description": "A stoop.",
+      "refmod": {
+        "name": "background/stoop",
+        "kind": "image",
+        "tokens": 576,
+        "strength": 1.0
+      }
+    },
+    "part_choices": {},
+    "include_audio": true,
+    "scene_audio": true,
+    "expected": [
+      {
+        "card_id": "s1",
+        "category": "character",
+        "label": "<Picture 1>",
+        "mod_name": "packs/character/Gabriel",
+        "labels": [
+          "<Picture 1>"
+        ],
+        "wears": ""
+      },
+      {
+        "card_id": "s1#coat",
+        "category": "clothing",
+        "label": "<Picture 2>",
+        "mod_name": "packs/character/Gabriel",
+        "labels": [
+          "<Picture 2>",
+          "<Picture 3>",
+          "<Picture 4>",
+          "<Picture 5>"
+        ],
+        "wears": "s1"
+      },
+      {
+        "card_id": "l1",
+        "category": "background",
+        "label": "<Picture 6>",
+        "mod_name": "background/stoop",
+        "wears": ""
+      },
+      {
+        "card_id": "",
+        "category": "audio",
+        "label": "<Audio 1>",
+        "mod_name": "",
+        "wears": ""
+      }
+    ],
+    "expected_tokens": 2816,
+    "prompt": "[Shot 1] <Subject 1> sings. [Shot 2] <Subject 1> walks.",
+    "expected_prompt": "[Shot 1] <Picture 1> (Gabriel), wearing <Picture 2> (Gabriel's Warm coat), sings. The setting is <Picture 6>. <Picture 3>, <Picture 4> and <Picture 5> also show Gabriel's Warm coat. [Shot 2] <Picture 1> (Gabriel) walks."
+  },
+  {
+    "name": "the scene picks another outfit and the voice, which is numbered after the scene audio",
+    "subjects": [
+      {
+        "id": "s1",
+        "name": "Gabriel",
+        "reference_type": "character",
+        "source": "refmod",
+        "description": "The singer.",
+        "refmod": {
+          "name": "packs/character/Gabriel",
+          "kind": "pack",
+          "tokens": 2240,
+          "strength": 1.0,
+          "pack": {
+            "type": "character",
+            "parts": [
+              {
+                "id": "face",
+                "role": "identity",
+                "label": "Face",
+                "description": "",
+                "default": true,
+                "kind": "image",
+                "count": 1,
+                "tokens": 576
+              },
+              {
+                "id": "coat",
+                "role": "outfit",
+                "label": "Warm coat",
+                "description": "Black wool coat.",
+                "default": true,
+                "kind": "image",
+                "count": 4,
+                "tokens": 1664
+              },
+              {
+                "id": "suit",
+                "role": "outfit",
+                "label": "Suit",
+                "description": "",
+                "default": false,
+                "kind": "image",
+                "count": 1,
+                "tokens": 576
+              },
+              {
+                "id": "voice",
+                "role": "voice",
+                "label": "Voice",
+                "description": "",
+                "default": false,
+                "kind": "audio",
+                "count": 1,
+                "tokens": 756
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "s2",
+        "name": "Brad",
+        "reference_type": "character",
+        "source": "refmod",
+        "description": "Brad.",
+        "refmod": {
+          "name": "identity/brad",
+          "kind": "video",
+          "tokens": 5632,
+          "strength": 1.0
+        }
+      }
+    ],
+    "location": null,
+    "part_choices": {
+      "s1": [
+        "face",
+        "suit",
+        "voice"
+      ]
+    },
+    "include_audio": true,
+    "scene_audio": true,
+    "expected": [
+      {
+        "card_id": "s1",
+        "category": "character",
+        "label": "<Picture 1>",
+        "mod_name": "packs/character/Gabriel",
+        "labels": [
+          "<Picture 1>"
+        ],
+        "wears": ""
+      },
+      {
+        "card_id": "s2",
+        "category": "character",
+        "label": "<Video 1>",
+        "mod_name": "identity/brad",
+        "wears": ""
+      },
+      {
+        "card_id": "s1#suit",
+        "category": "clothing",
+        "label": "<Picture 2>",
+        "mod_name": "packs/character/Gabriel",
+        "labels": [
+          "<Picture 2>"
+        ],
+        "wears": "s1"
+      },
+      {
+        "card_id": "s1#voice",
+        "category": "voice",
+        "label": "<Audio 2>",
+        "mod_name": "packs/character/Gabriel",
+        "labels": [
+          "<Audio 2>"
+        ],
+        "wears": "s1"
+      },
+      {
+        "card_id": "",
+        "category": "audio",
+        "label": "<Audio 1>",
+        "mod_name": "",
+        "wears": ""
+      }
+    ],
+    "expected_tokens": 7540,
+    "prompt": "[Shot 1] <Subject 1> and <Subject 2> talk.",
+    "expected_prompt": "[Shot 1] <Picture 1> (Gabriel), wearing <Picture 2> (Gabriel's Suit), and <Video 1> (Brad) talk. <Picture 1> (Gabriel) has the voice heard in <Audio 2>."
+  },
+  {
+    "name": "without scene audio the voice is the first audio reference",
+    "subjects": [
+      {
+        "id": "s1",
+        "name": "Gabriel",
+        "reference_type": "character",
+        "source": "refmod",
+        "description": "The singer.",
+        "refmod": {
+          "name": "packs/character/Gabriel",
+          "kind": "pack",
+          "tokens": 2240,
+          "strength": 1.0,
+          "pack": {
+            "type": "character",
+            "parts": [
+              {
+                "id": "face",
+                "role": "identity",
+                "label": "Face",
+                "description": "",
+                "default": true,
+                "kind": "image",
+                "count": 1,
+                "tokens": 576
+              },
+              {
+                "id": "coat",
+                "role": "outfit",
+                "label": "Warm coat",
+                "description": "Black wool coat.",
+                "default": true,
+                "kind": "image",
+                "count": 4,
+                "tokens": 1664
+              },
+              {
+                "id": "suit",
+                "role": "outfit",
+                "label": "Suit",
+                "description": "",
+                "default": false,
+                "kind": "image",
+                "count": 1,
+                "tokens": 576
+              },
+              {
+                "id": "voice",
+                "role": "voice",
+                "label": "Voice",
+                "description": "",
+                "default": false,
+                "kind": "audio",
+                "count": 1,
+                "tokens": 756
+              }
+            ],
+            "on": [
+              "face",
+              "voice"
+            ]
+          }
+        }
+      }
+    ],
+    "location": null,
+    "part_choices": {},
+    "include_audio": false,
+    "scene_audio": false,
+    "expected": [
+      {
+        "card_id": "s1",
+        "category": "character",
+        "label": "<Picture 1>",
+        "mod_name": "packs/character/Gabriel",
+        "labels": [
+          "<Picture 1>"
+        ],
+        "wears": ""
+      },
+      {
+        "card_id": "s1#voice",
+        "category": "voice",
+        "label": "<Audio 1>",
+        "mod_name": "packs/character/Gabriel",
+        "labels": [
+          "<Audio 1>"
+        ],
+        "wears": "s1"
+      }
+    ],
+    "expected_tokens": 1332,
+    "prompt": "<Subject 1> speaks in the voice of <Audio 1>.",
+    "expected_prompt": "<Picture 1> (Gabriel) speaks in the voice of <Audio 1>."
+  },
+  {
+    "name": "a scene can switch every part of a pack off",
+    "subjects": [
+      {
+        "id": "s1",
+        "name": "Gabriel",
+        "reference_type": "character",
+        "source": "refmod",
+        "description": "The singer.",
+        "refmod": {
+          "name": "packs/character/Gabriel",
+          "kind": "pack",
+          "tokens": 2240,
+          "strength": 1.0,
+          "pack": {
+            "type": "character",
+            "parts": [
+              {
+                "id": "face",
+                "role": "identity",
+                "label": "Face",
+                "description": "",
+                "default": true,
+                "kind": "image",
+                "count": 1,
+                "tokens": 576
+              },
+              {
+                "id": "coat",
+                "role": "outfit",
+                "label": "Warm coat",
+                "description": "Black wool coat.",
+                "default": true,
+                "kind": "image",
+                "count": 4,
+                "tokens": 1664
+              },
+              {
+                "id": "suit",
+                "role": "outfit",
+                "label": "Suit",
+                "description": "",
+                "default": false,
+                "kind": "image",
+                "count": 1,
+                "tokens": 576
+              },
+              {
+                "id": "voice",
+                "role": "voice",
+                "label": "Voice",
+                "description": "",
+                "default": false,
+                "kind": "audio",
+                "count": 1,
+                "tokens": 756
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "s2",
+        "name": "Brad",
+        "reference_type": "character",
+        "source": "refmod",
+        "description": "Brad.",
+        "refmod": {
+          "name": "identity/brad",
+          "kind": "video",
+          "tokens": 5632,
+          "strength": 1.0
+        }
+      }
+    ],
+    "location": null,
+    "part_choices": {
+      "s1": []
+    },
+    "include_audio": false,
+    "scene_audio": true,
+    "expected": [
+      {
+        "card_id": "s2",
+        "category": "character",
+        "label": "<Video 1>",
+        "mod_name": "identity/brad",
+        "wears": ""
+      }
+    ],
+    "expected_tokens": 5632,
+    "prompt": "<Subject 1> waits.",
+    "expected_prompt": "<Video 1> (Brad) waits."
+  }
+]

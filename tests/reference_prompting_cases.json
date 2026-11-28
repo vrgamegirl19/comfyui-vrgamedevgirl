@@ -1,0 +1,248 @@
+[
+ {
+  "name": "a pack character with outfit, style, motion, voice and author notes",
+  "scene_audio": true,
+  "items": [
+   {
+    "card_id": "c1",
+    "name": "Mara",
+    "category": "character",
+    "reference_type": "character",
+    "label": "<Picture 1>",
+    "pack": true,
+    "description": "short black hair",
+    "wears": "",
+    "pack_owner": "Mara",
+    "pack_notes": "Keep the scarf on."
+   },
+   {
+    "card_id": "c1#coat",
+    "name": "Mara's Red coat",
+    "category": "clothing",
+    "reference_type": "outfit",
+    "label": "<Picture 2>",
+    "pack": true,
+    "description": "long red wool coat",
+    "wears": "c1",
+    "pack_owner": "Mara",
+    "pack_notes": "Keep the scarf on."
+   },
+   {
+    "card_id": "c1#noir",
+    "name": "Mara's Noir",
+    "category": "style",
+    "reference_type": "style",
+    "label": "<Picture 3>",
+    "pack": true,
+    "description": "",
+    "wears": "c1",
+    "pack_owner": "Mara",
+    "pack_notes": "Keep the scarf on."
+   },
+   {
+    "card_id": "c1#walk",
+    "name": "Mara's Walk",
+    "category": "motion",
+    "reference_type": "other",
+    "label": "<Video 1>",
+    "pack": true,
+    "description": "a slow limp",
+    "wears": "c1",
+    "pack_owner": "Mara",
+    "pack_notes": "Keep the scarf on."
+   },
+   {
+    "card_id": "c1#voice",
+    "name": "Mara's Voice",
+    "category": "voice",
+    "reference_type": "other",
+    "label": "<Audio 2>",
+    "pack": true,
+    "description": "",
+    "wears": "c1",
+    "pack_owner": "Mara",
+    "pack_notes": "Keep the scarf on."
+   }
+  ],
+  "expected": [
+   "WARDROBE, OBJECTS AND PROPS — MANDATORY: These labels are things, not people. Never give one a face, a pose, an action, dialogue or a will of its own, and never list one among the people in a shot. The name in parentheses says what each thing is: use it as exactly that kind of thing, the way it is normally worn, held, used or placed.\n- <Subject 2> (Mara's Red coat) is clothing worn by <Subject 1>: write <Subject 1> wearing it in every shot where <Subject 1> appears.",
+   "REFPACK REFERENCES — MANDATORY: Use each of these only for what it is. For a person or a thing write its <Subject n> label. For movement and voice write the <Video n> or <Audio n> label shown.\n- <Subject 2> (Mara's Red coat) details: long red wool coat\n- <Subject 3> (Mara's Noir) is a look only: colours, light, medium and texture for the whole scene. Say once that the shot is rendered in the style of <Subject 3>. Never put people, objects or places from it into the scene, and never list it among the people.\n- <Video 1> is movement only: write once that <Subject 1> performs the movement shown in <Video 1>. Do not describe the person, clothes or place in that video.\n- <Video 1> details: a slow limp\n- <Audio 2> is how <Subject 1> sounds: write once that <Subject 1> has the voice heard in <Audio 2>. Never ask for its words or music to be played. <Audio 1> stays the only soundtrack.\n- Notes from the author of the Mara pack (follow them): Keep the scarf on."
+  ]
+ },
+ {
+  "name": "a pack location with a vehicle and a prop, no scene soundtrack",
+  "scene_audio": false,
+  "items": [
+   {
+    "card_id": "c1",
+    "name": "Mara",
+    "category": "character",
+    "reference_type": "character",
+    "label": "<Video 1>",
+    "description": "",
+    "wears": ""
+   },
+   {
+    "card_id": "x1",
+    "name": "Dancer",
+    "category": "extra",
+    "reference_type": "character",
+    "label": "<Picture 1>",
+    "description": "",
+    "wears": ""
+   },
+   {
+    "card_id": "car",
+    "name": "Black muscle car",
+    "category": "object",
+    "reference_type": "vehicle",
+    "label": "<Picture 2>",
+    "description": "",
+    "wears": ""
+   },
+   {
+    "card_id": "lamp",
+    "name": "Floor lamp",
+    "category": "object",
+    "reference_type": "prop",
+    "label": "<Picture 3>",
+    "description": "",
+    "wears": ""
+   },
+   {
+    "card_id": "keys",
+    "name": "Car keys",
+    "category": "object",
+    "reference_type": "object",
+    "label": "<Picture 4>",
+    "description": "",
+    "wears": "x1"
+   },
+   {
+    "card_id": "station",
+    "name": "Old station",
+    "category": "background",
+    "reference_type": "environment",
+    "label": "<Picture 5>",
+    "pack": true,
+    "description": "tiled hall",
+    "wears": "",
+    "pack_owner": "Old station",
+    "pack_notes": ""
+   },
+   {
+    "card_id": "station#sound",
+    "name": "Old station's Voice",
+    "category": "voice",
+    "reference_type": "other",
+    "label": "<Audio 1>",
+    "pack": true,
+    "description": "",
+    "wears": "",
+    "pack_owner": "Old station",
+    "pack_notes": ""
+   }
+  ],
+  "expected": [
+   "WARDROBE, OBJECTS AND PROPS — MANDATORY: These labels are things, not people. Never give one a face, a pose, an action, dialogue or a will of its own, and never list one among the people in a shot. The name in parentheses says what each thing is: use it as exactly that kind of thing, the way it is normally worn, held, used or placed.\n- <Subject 3> (Black muscle car) is a vehicle (Black muscle car): show <Subject 1> driving it, or standing in front of or beside it.\n- <Subject 4> (Floor lamp) is a prop (Floor lamp) that is part of the set: place it where it naturally belongs in the scene and stage the action around it. Nobody needs to hold it, and it stays where it is unless a person moves it.\n- <Subject 5> (Car keys) is an object (Car keys) used by <Subject 2>: show <Subject 2> holding and using it the way it is normally used, in the shots where <Subject 2> appears.",
+   "REFPACK REFERENCES — MANDATORY: Use each of these only for what it is. For a person or a thing write its <Subject n> label. For movement and voice write the <Video n> or <Audio n> label shown.\n- <Subject 6> (Old station) is the setting: place the action inside it. Choose the camera and framing from the scene directions, not from the reference. It is not a person.\n- <Subject 6> (Old station) details: tiled hall\n- <Audio 1> is how <Subject 1> sounds: write once that <Subject 1> has the voice heard in <Audio 1>. Never ask for its words or music to be played."
+  ]
+ },
+ {
+  "name": "plain RefMods: no pack block",
+  "scene_audio": true,
+  "items": [
+   {
+    "card_id": "c1",
+    "name": "Mara",
+    "category": "character",
+    "reference_type": "character",
+    "label": "<Video 1>",
+    "description": "short black hair",
+    "wears": ""
+   },
+   {
+    "card_id": "bg",
+    "name": "Rooftop",
+    "category": "background",
+    "reference_type": "environment",
+    "label": "<Video 2>",
+    "description": "wet concrete",
+    "wears": ""
+   }
+  ],
+  "expected": []
+ },
+ {
+  "name": "two outfits worn one at a time, with a pose clip and a voice",
+  "scene_audio": false,
+  "items": [
+   {
+    "card_id": "c1",
+    "name": "Gabriel",
+    "category": "character",
+    "reference_type": "character",
+    "label": "<Picture 1>",
+    "pack": true,
+    "description": "",
+    "wears": "",
+    "pack_owner": "Gabriel",
+    "pack_notes": ""
+   },
+   {
+    "card_id": "c1#outfit",
+    "name": "Gabriel's Outfit",
+    "category": "clothing",
+    "reference_type": "outfit",
+    "label": "<Picture 2>",
+    "pack": true,
+    "description": "",
+    "wears": "c1",
+    "pack_owner": "Gabriel",
+    "pack_notes": ""
+   },
+   {
+    "card_id": "c1#outfit-2",
+    "name": "Gabriel's Outfit 2",
+    "category": "clothing",
+    "reference_type": "outfit",
+    "label": "<Picture 3>",
+    "pack": true,
+    "description": "",
+    "wears": "c1",
+    "pack_owner": "Gabriel",
+    "pack_notes": ""
+   },
+   {
+    "card_id": "c1#motion",
+    "name": "Gabriel's Dance pose",
+    "category": "motion",
+    "reference_type": "other",
+    "label": "<Video 1>",
+    "pack": true,
+    "description": "",
+    "wears": "c1",
+    "pack_owner": "Gabriel",
+    "pack_notes": "",
+    "pose": true,
+    "frames": 107
+   },
+   {
+    "card_id": "c1#voice",
+    "name": "Gabriel's Voice",
+    "category": "voice",
+    "reference_type": "other",
+    "label": "<Audio 1>",
+    "pack": true,
+    "description": "",
+    "wears": "c1",
+    "pack_owner": "Gabriel",
+    "pack_notes": ""
+   }
+  ],
+  "expected": [
+   "WARDROBE, OBJECTS AND PROPS — MANDATORY: These labels are things, not people. Never give one a face, a pose, an action, dialogue or a will of its own, and never list one among the people in a shot. The name in parentheses says what each thing is: use it as exactly that kind of thing, the way it is normally worn, held, used or placed.\n- <Subject 2> (Gabriel's Outfit) and <Subject 3> (Gabriel's Outfit 2) are different outfits of <Subject 1>, worn one at a time and never together: write <Subject 1> in <Subject 2> (Gabriel's Outfit) at the start and change only where the scene directions say, in the order they give. Every shot where <Subject 1> appears says which one outfit <Subject 1> wears and names its main garments and colours from its details or picture, which overrides any rule against describing clothing. Where the outfit changes, write that it changes instantly to the new outfit, name the new garments and colours, and say that they completely replace the earlier ones, naming those too. Word this positively, because a sentence with \"no\" or \"not\" is removed.",
+   "REFPACK REFERENCES — MANDATORY: Use each of these only for what it is. For a person or a thing write its <Subject n> label. For movement and voice write the <Video n> or <Audio n> label shown.\n- <Video 1> is the choreography and alone decides how <Subject 1>'s body moves, overriding the action, motion energy and acting rules for the body: write once, as the whole action, that <Subject 1> performs exactly the movement of <Video 1> from the first frame to the last. Add nothing about what <Subject 1>'s head, shoulders, torso, arms, hips, legs, feet or weight do, or how fast or strong it is. Acting covers brows, eyes and mouth only. Unless the scene directions ask for a camera move, open with a still full-body wide shot that holds <Subject 1> from head to feet, overriding the camera movement rules. Word every sentence positively, because a sentence with \"no\" or \"not\" is removed. Never mention a stick figure, a pose video, lines or a black background, and add no spoken or sung lines of your own.\n- <Audio 1> is how <Subject 1> sounds: write once that <Subject 1> has the voice heard in <Audio 1>. Never ask for its words or music to be played."
+  ]
+ }
+]

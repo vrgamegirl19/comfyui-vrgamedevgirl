@@ -29,6 +29,7 @@ from ..errors import (
 from ..jobs.manager import JobManager, get_job_manager
 from ..jobs.models import Job
 from ..scene_video import apply_scene_video
+from ..thumbnail import apply_intro_after_stitch
 from ..mutations import _BUILDER_SAVE_LOCK, _get_active_session_and_folder, _persist_session
 from ..paths import resolve_project_folder, session_audio_path, session_video_mode
 from ...minimax.scene_inputs import canonical_continuity_mode, resolve_scene_inputs
@@ -272,6 +273,9 @@ async def render_scene_video_async(
     end_sec = float(seg.get("end", start_sec + 4.0) or (start_sec + 4.0))
     duration_sec = max(0.25, end_sec - start_sec)
 
+    # The scene's RefMod references, labelled, when the project renders from RefMods and RefPacks.
+    refmod_items: List[Dict[str, Any]] = []
+
     if phase == "finalize":
         # Pass 2 only: replay the scene's saved draft graph from its pass-1 latent. Nothing else is resolved again.
         minimax_settings = minimax_h3_settings_for_scene(session, seg)
@@ -330,7 +334,11 @@ async def render_scene_video_async(
                 # The RefMod pipeline renders from saved RefMods in scene order (minimax/refmod_scene.py), with no images.
                 from ...minimax.refmod_scene import assign_labels, reference_payload, refmod_items_for_scene
 
-                items = assign_labels([i for i in refmod_items_for_scene(session, seg, idx) if i["strength"] > 0])
+                # The scene audio is <Audio 1> in the render, so a RefPack's voice is numbered after it.
+                scene_audio = str(p.get("audio_mode") or minimax_settings.get("audio_mode") or "") != "built_in_audio"
+                items = assign_labels(
+                    [i for i in refmod_items_for_scene(session, seg, idx) if i["strength"] > 0], scene_audio=scene_audio)
+                refmod_items = items
                 if not items:
                     raise ValidationError(
                         f"Scene {scene_number} needs at least one RefMod. Pick a RefMod on a Reference Builder card and map it to the scene.")
@@ -450,6 +458,11 @@ async def render_scene_video_async(
             video_prompt = str(p.get("prompt") or seg.get("minimax_h3_prompt") or seg.get("i2v_prompt") or "").strip()
             if not video_prompt:
                 raise ValidationError(f"Scene {scene_number} needs a MiniMax H3 prompt before it can render.")
+            if refmod_items:
+                # Like the Video Builder at render time: every reference's own label is in the prompt that is sent.
+                from ...minimax.refmod_scene import attach_refmod_labels
+
+                video_prompt = attach_refmod_labels(video_prompt, refmod_items)
         else:
             video_prompt = str(p.get("prompt") or seg.get("i2v_prompt") or seg.get("t2v_prompt") or seg.get("lyric_text") or "").strip()
         payload["i2v_prompt"] = video_prompt
@@ -1151,6 +1164,7 @@ async def run_batch_video_render_job(job: Job, manager: JobManager) -> Dict[str,
 
     # Final stitch if not skipped and not single selected
     final_video_path = ""
+    warnings: List[str] = []
     if not skip_final_stitch and scope != "selected":
         manager.update_progress(job.id, 92.0, "stitching", message="Stitching final project video...")
         try:
@@ -1158,7 +1172,9 @@ async def run_batch_video_render_job(job: Job, manager: JobManager) -> Dict[str,
             # Same payload as the stitch route and the Builder's Render All stitch (frame sync, scene audio).
             stitch_payload, _summary = build_stitch_payload(folder, fresh_session, {}, strict=False)
             stitch_res = await asyncio.to_thread(video_files._stitch_scene_videos, stitch_payload)
+            stitch_res = await asyncio.to_thread(apply_intro_after_stitch, fresh_session, stitch_res)
             final_video_path = stitch_res.get("final_video_path", "")
+            warnings = list(stitch_res.get("warnings") or [])
         except Exception as s_err:
             logger.warning(f"Final video stitch after batch render failed: {s_err}")
 
@@ -1168,6 +1184,7 @@ async def run_batch_video_render_job(job: Job, manager: JobManager) -> Dict[str,
         "total_targets": total,
         "results": results,
         "final_video_path": final_video_path,
+        "warnings": warnings,
     }
 
 
@@ -1175,7 +1192,7 @@ async def run_batch_video_render_job(job: Job, manager: JobManager) -> Dict[str,
 # (web/music_video_builder/video_render.mjs stitchRenderedScenes: timeline_fps 24).
 STITCH_TIMELINE_FPS = 24
 STITCH_AUDIO_MODES = ("auto", "embedded", "project")
-STITCH_BODY_KEYS = ("scene_ids", "output_prefix", "audio", "audio_path", "overlays")
+STITCH_BODY_KEYS = ("scene_ids", "output_prefix", "audio", "audio_path", "overlays", "intro")
 _LTX_INGREDIENTS_CANVAS = (768, 448)  # DEFAULT_LTX_INGREDIENTS_WIDTH / _HEIGHT in web/music_video_builder/constants.mjs
 
 
@@ -1280,6 +1297,8 @@ def build_stitch_payload(
     output_prefix = p.get("output_prefix") or "FINAL_VIDEO"
     if not isinstance(output_prefix, str):
         raise ValidationError("output_prefix must be a string.")
+    if p.get("intro") is not None and not isinstance(p["intro"], bool):
+        raise ValidationError("intro must be true or false.")
 
     explicit_selection = bool(p.get("scene_ids"))
     indexes = _select_stitch_segments(segments, p.get("scene_ids"))
@@ -1437,6 +1456,10 @@ async def run_video_stitch_job(job: Job, manager: JobManager) -> Dict[str, Any]:
         job.id, 20.0, "stitching", message=f"Stitching {len(stitch_payload['scene_paths'])} scene videos..."
     )
     res = await asyncio.to_thread(video_files._stitch_scene_videos, stitch_payload)
+    # Only the full video gets the intro video and the thumbnail: a preview of some scenes is left as it is.
+    if job.params.get("intro", True) and not job.params.get("scene_ids"):
+        manager.update_progress(job.id, 90.0, "intro", message="Adding the intro video and thumbnail...")
+        res = await asyncio.to_thread(apply_intro_after_stitch, session, res)
 
     manager.update_progress(job.id, 100.0, "completed", message="Stitch completed.")
     result = dict(res or {})

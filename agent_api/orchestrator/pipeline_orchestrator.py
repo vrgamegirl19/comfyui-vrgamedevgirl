@@ -24,6 +24,7 @@ from ..mutations import (
     _persist_session,
     set_scene_prompt_field_endpoint,
 )
+from ..thumbnail import apply_intro_after_stitch
 from .image_orchestrator import approve_scene_image, generate_scene_image_async
 from .video_orchestrator import build_stitch_payload, render_scene_video_async
 
@@ -410,6 +411,7 @@ async def run_build_full_video_job(job: Job, manager: JobManager) -> Dict[str, A
     # Stage 4: Final Stitch Pass (85% -> 100%)
     # ==========================================================================
     final_video_path = ""
+    warnings: List[str] = []
     if stitch and total_scenes > 0:
         manager.update_progress(job.id, 88.0, "stitching", message="Stitching scene videos into final video...")
         try:
@@ -417,7 +419,9 @@ async def run_build_full_video_job(job: Job, manager: JobManager) -> Dict[str, A
             # Same payload as the stitch route and the Builder's Render All stitch (frame sync, scene audio).
             stitch_payload, _summary = build_stitch_payload(folder, fresh_session, {}, strict=False)
             stitch_res = await asyncio.to_thread(video_files._stitch_scene_videos, stitch_payload)
+            stitch_res = await asyncio.to_thread(apply_intro_after_stitch, fresh_session, stitch_res)
             final_video_path = stitch_res.get("final_video_path", "")
+            warnings = list(stitch_res.get("warnings") or [])
         except Exception as stitch_err:
             logger.warning(f"Final video stitch after full pipeline failed: {stitch_err}")
 
@@ -430,6 +434,7 @@ async def run_build_full_video_job(job: Job, manager: JobManager) -> Dict[str, A
         "images_generated": images_generated_count,
         "videos_rendered": videos_rendered_count,
         "final_video_path": final_video_path,
+        "warnings": warnings,
         "results": scene_results,
     }
 
@@ -562,6 +567,7 @@ async def run_build_flf_job(job: Job, manager: JobManager) -> Dict[str, Any]:
 
     # Stage 3: Final Stitch
     final_video_path = ""
+    warnings: List[str] = []
     if stitch and total_scenes > 0:
         manager.update_progress(job.id, 88.0, "flf_stitching", message="Stitching FLF scene videos...")
         try:
@@ -569,7 +575,9 @@ async def run_build_flf_job(job: Job, manager: JobManager) -> Dict[str, Any]:
             # Same payload as the stitch route and the Builder's Render All stitch (frame sync, scene audio).
             stitch_payload, _summary = build_stitch_payload(folder, fresh_session, {}, strict=False)
             stitch_res = await asyncio.to_thread(video_files._stitch_scene_videos, stitch_payload)
+            stitch_res = await asyncio.to_thread(apply_intro_after_stitch, fresh_session, stitch_res)
             final_video_path = stitch_res.get("final_video_path", "")
+            warnings = list(stitch_res.get("warnings") or [])
         except Exception as stitch_err:
             logger.warning(f"Final video stitch after FLF pipeline failed: {stitch_err}")
 
@@ -580,6 +588,7 @@ async def run_build_flf_job(job: Job, manager: JobManager) -> Dict[str, Any]:
         "scenes_processed": total_scenes,
         "videos_rendered": videos_rendered_count,
         "final_video_path": final_video_path,
+        "warnings": warnings,
         "results": scene_results,
     }
 

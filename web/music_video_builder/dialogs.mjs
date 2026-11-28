@@ -653,7 +653,7 @@ export function showModelDownloadModal({ modelSelections = [], select = "" } = {
         install.disabled = button.disabled;
         install.style.background = installed ? "#334155" : "#1d4ed8";
         install.style.borderColor = installed ? "#64748b" : "#60a5fa";
-        if (item.current) install.title = "This is the currently installed Video Builder pack.";
+        if (item.current && button.disabled) install.title = "This is the currently installed Video Builder pack.";
         install.addEventListener("click", async () => {
           install.disabled = true;
           install.textContent = "Installing...";

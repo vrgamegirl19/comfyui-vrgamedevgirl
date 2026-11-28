@@ -11,7 +11,10 @@ def _load_scene_helpers():
     """Load only the reference-card helpers from storyboard/scene_helpers.py (the module needs package imports)."""
     path = ROOT / "storyboard" / "scene_helpers.py"
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    wanted = {"_clean_scene_text", "_normalize_reference_image", "_refmod_card_fields", "_normalize_reference_item"}
+    wanted = {
+        "_clean_scene_text", "_normalize_reference_image", "_card_pack_fields", "_refmod_card_fields",
+        "_normalize_reference_item",
+    }
     body = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in wanted]
     namespace = {}
     exec(compile(ast.Module(body=body, type_ignores=[]), str(path), "exec"), namespace)
@@ -38,6 +41,17 @@ class StoryboardRefModCardTests(unittest.TestCase):
         self.assertEqual(fields["refmod"]["strength"], 1.0)
         self.assertEqual(fields["wears"], "b")
         self.assertIs(fields["follow"], False)
+
+    def test_a_pack_card_keeps_its_parts_and_choice(self):
+        part = {"id": "face", "role": "identity", "label": "Face", "kind": "image", "count": 2, "tokens": 1152}
+        card = {"source": "refmod", "refmod": {
+            "name": "packs/character/Brad", "kind": "pack",
+            "pack": {"type": "character", "parts": [part, {"id": ""}], "on": ["face", ""]},
+        }}
+        fields = self.helpers["_refmod_card_fields"](card)["refmod"]
+        self.assertEqual(fields["kind"], "pack")
+        self.assertEqual(fields["pack"]["on"], ["face"])
+        self.assertEqual(fields["pack"]["parts"], [{**part, "description": "", "default": True}])
 
     def test_other_cards_are_left_alone(self):
         helper = self.helpers["_refmod_card_fields"]

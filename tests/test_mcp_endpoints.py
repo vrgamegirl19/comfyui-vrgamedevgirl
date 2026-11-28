@@ -126,7 +126,7 @@ class ToolDescriptionTests(unittest.TestCase):
         schema = tools.ALL_TOOLS["api_put_scenes_minimax_references"].input_schema
         self.assertIn("number", schema["properties"]["scene_id"]["description"])
         body = schema["properties"]["body"]
-        self.assertEqual(sorted(body["properties"]), ["automatic", "keys"])
+        self.assertEqual(sorted(body["properties"]), ["automatic", "keys", "pack_parts"])
         self.assertIn("description", body["properties"]["keys"])
         self.assertTrue(body["additionalProperties"])  # a hint must never make a valid call fail a client's schema check
         self.assertNotIn("type", body["properties"]["keys"])

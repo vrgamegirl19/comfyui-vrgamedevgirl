@@ -255,6 +255,12 @@ class RefModDescribePromptTests(unittest.TestCase):
     def test_clothing_prompt_excludes_the_person(self):
         self.assertIn("do not describe the person", picker.DESCRIBE_INSTRUCTIONS["clothing"])
 
+    def test_face_and_hair_prompt_leaves_out_clothing(self):
+        prompt = picker.DESCRIBE_INSTRUCTIONS["face_and_hair"]
+        self.assertIn("face and hair only", prompt)
+        self.assertIn("Say nothing about clothing", prompt)
+        self.assertEqual(picker._pick_images_to_describe(list(range(20)), "face_and_hair", 6)[:3], [0, 1, 2])
+
     def test_identity_prompt_is_the_agreed_text(self):
         self.assertTrue(picker.DESCRIBE_INSTRUCTIONS["identity"].startswith(
             "These images all show the same character or subject."))

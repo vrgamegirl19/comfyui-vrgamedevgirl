@@ -19,6 +19,7 @@ import { wireRestartComfyButton } from "./comfy_restart.mjs";
 import { showModelDownloadModal } from "./dialogs.mjs";
 import { pickPath } from "./project_setup.mjs";
 import { openRefModsStudio } from "./refmods_studio.mjs";
+import { openRefPackStudio, setRefPackRunner } from "./refpack_studio.mjs";
 import { openRefModsViewer } from "./refmods_viewer.mjs";
 import { showOverlayTrackHelp } from "./timeline_actions.mjs";
 
@@ -119,6 +120,7 @@ export function wireToolbar({
   wizardButton, zEnhanceAllButton, zEnhanceAllToolButton, zImageAllButton,
 }) {
   currentRunnerPayload = textGemmaRunnerPayload;
+  setRefPackRunner(() => currentRunnerPayload?.());
   menuButton.onclick = (event) => {
     event.stopPropagation();
     menuDropdown.style.display = menuDropdown.style.display === "flex" ? "none" : "flex";
@@ -502,7 +504,12 @@ export function buildTopbar({
   const refModsStudioButton = makeButton("RefMods Studio");
   refModsStudioButton.onclick = () => openRefModsStudio({ runnerPayload: () => currentRunnerPayload?.() });
   const refModsViewerButton = makeButton("RefMods Viewer");
-  refModsViewerButton.onclick = () => openRefModsViewer({ onOpenStudio: () => openRefModsStudio({ runnerPayload: () => currentRunnerPayload?.() }) });
+  refModsViewerButton.onclick = () => openRefModsViewer({
+    onOpenStudio: () => openRefModsStudio({ runnerPayload: () => currentRunnerPayload?.() }),
+    onEditPack: (pack) => openRefPackStudio({ editPack: pack }),
+  });
+  const refPackStudioButton = makeButton("RefPack Studio");
+  refPackStudioButton.onclick = () => openRefPackStudio();
   const lyricMapperButton = makeButton("Line Mapping");
   const thumbnailButton = makeButton("Thumbnail");
   const sendToPromptCreatorButton = makeButton("Send To Prompt Creator");
@@ -587,6 +594,12 @@ export function buildTopbar({
     icon: "reference",
     width: 58,
     title: "Create a RefMod from your images and save it by type under models/refmods.",
+  });
+  styleCompactToolbarButton(refPackStudioButton, {
+    lines: ["RefPack", "Studio"],
+    icon: "reference",
+    width: 58,
+    title: "Put a character's face, outfits, voice and more into one RefPack.",
   });
   styleCompactToolbarButton(refModsViewerButton, {
     lines: ["RefMods", "Viewer"],
@@ -695,9 +708,9 @@ export function buildTopbar({
   function syncWorkflowActionOrder(videoType) {
     const order = normalizeProjectVideoType(videoType) === "singing"
       ? [wizardButton, autoBuildButton, fluxReferenceBuilderButton, lyricMapperButton, storyboardBuilderButton,
-        refModsStudioButton, refModsViewerButton, gemmaRunnerButton, promptOptionsButton, thumbnailButton]
+        refModsStudioButton, refPackStudioButton, refModsViewerButton, gemmaRunnerButton, promptOptionsButton, thumbnailButton]
       : [wizardButton, autoBuildButton, storyboardBuilderButton, fluxReferenceBuilderButton,
-        refModsStudioButton, refModsViewerButton, lyricMapperButton, gemmaRunnerButton, promptOptionsButton,
+        refModsStudioButton, refPackStudioButton, refModsViewerButton, lyricMapperButton, gemmaRunnerButton, promptOptionsButton,
         thumbnailButton];
     if (order.every((button, index) => importActions.children[index] === button)) return;
     importActions.append(...order);

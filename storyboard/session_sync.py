@@ -302,8 +302,14 @@ def scene_card_context(card: Dict[str, Any]) -> Dict[str, Any]:
         if not isinstance(ref, dict):
             return None
         image = _dict(ref.get("image"))
-        return {**ref, "image": {"path": _text(image.get("path")), "name": _text(image.get("name")),
-                                 "has_inline_image": bool(image.get("data"))}}
+        described = {**ref, "image": {"path": _text(image.get("path")), "name": _text(image.get("name")),
+                                      "has_inline_image": bool(image.get("data"))}}
+        # A RefPack's part list names parts the scene may not send, and describes clips in words. The writer is told
+        # what the scene's parts are separately (``reference_prompting.writer_blocks``).
+        mod = described.get("refmod")
+        if isinstance(mod, dict) and "pack" in mod:
+            described["refmod"] = {key: value for key, value in mod.items() if key != "pack"}
+        return described
 
     context["subject_refs"] = [describe(ref) for ref in context.get("subject_refs") or [] if isinstance(ref, dict)]
     context["location_ref"] = describe(context.get("location_ref"))

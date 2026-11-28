@@ -13,10 +13,15 @@ export function isBuiltIn(status) {
   return Boolean(status?.built_in);
 }
 
+// The Builder's own pack counts as there, unless the server says it is not: H3 Studio reports it when ComfyUI lacks it.
+export function isIncluded(item, status) {
+  return Boolean(item?.current) && status?.installed !== false;
+}
+
 // The badge of a card: `item` is the pack from VIDEO_BUILDER_CUSTOM_NODES, `status` its row of the status answer.
 export function nodeBadge(item, status) {
   if (isBuiltIn(status)) return { text: "Built in", kind: "ok" };
-  if (item?.current || status?.installed) return { text: "Installed", kind: "ok" };
+  if (isIncluded(item, status) || status?.installed) return { text: "Installed", kind: "ok" };
   return { text: "Missing", kind: "missing" };
 }
 
@@ -39,9 +44,16 @@ export function missingNodeIds(nodes) {
   return (nodes || []).filter((node) => !node.installed && !isBuiltIn(node) && !isPipLibrary(node)).map((node) => node.id);
 }
 
+// The packs to offer at startup: missing, and not set aside before. null while ComfyUI cannot say what is installed
+// (H3 Studio started before ComfyUI), so the caller asks again later.
+export function startupMissingIds(result, skipped = []) {
+  if (!result?.custom_nodes_dir || !Array.isArray(result.nodes)) return null;
+  return missingNodeIds(result.nodes).filter((id) => !skipped.includes(id));
+}
+
 // The button of a card: its label and whether it can be clicked.
 export function installButtonState(item, status, managerAvailable) {
-  if (item?.current) return { text: "Included", disabled: true };
+  if (isIncluded(item, status)) return { text: "Included", disabled: true };
   if (isBuiltIn(status)) return { text: "Built in", disabled: true };
   if (isPipLibrary(status)) return status.installed ? { text: "Installed", disabled: true } : { text: "Install", disabled: false };
   return { text: status?.installed ? "Reinstall Requirements" : "Install", disabled: !managerAvailable };

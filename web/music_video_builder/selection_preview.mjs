@@ -818,8 +818,15 @@ export function createSelectionPreview({
         startSilentTimelinePlayback(state.sceneAudioGlobalTime);
       });
     };
+    sceneAudio.onloadedmetadata = null;
     if (Number.isFinite(sceneAudio.duration)) start();
-    else sceneAudio.onloadedmetadata = start;
+    else {
+      // Once: a handler left in place plays the next clip loaded here, such as a scene that was only clicked.
+      sceneAudio.onloadedmetadata = () => {
+        sceneAudio.onloadedmetadata = null;
+        start();
+      };
+    }
     return true;
   }
 

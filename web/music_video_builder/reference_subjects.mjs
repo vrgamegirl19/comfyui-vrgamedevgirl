@@ -9,6 +9,24 @@ import { MINIMAX_H3_VOICE_PRESETS, normalizeMiniMaxH3Pipeline, normalizeMiniMaxH
 import { isNoLipSyncSingerChoice, loadPromptJsonFromPath } from "./prompt_text.mjs";
 import { MAX_BLANK_SUBJECTS_PER_ENTRY, isExtraSubjectReference, subjectExtraTargetId } from "./reference_data.mjs";
 import { buildRefmodPicker } from "./refmod_card.mjs";
+import { packLibraryEntry, switchCardToNewPack } from "./refpack_data.mjs";
+import { openRefPackStudio } from "./refpack_studio.mjs";
+import { formFromCards } from "./refpack_studio_data.mjs";
+
+// Puts a character card's RefMods into one RefPack and switches the card to it. The other cards are left as they are,
+// so every scene sends what it sent before until parts are switched on.
+function combineCardIntoRefPack(subject, cards, done) {
+  const draft = formFromCards(subject, cards);
+  if (!draft) return;
+  openRefPackStudio({
+    draft,
+    onSaved: (pack) => {
+      switchCardToNewPack(subject, packLibraryEntry(pack));
+      toast(`${subject.name || "The card"} now uses the RefPack. Its other parts are off; switch them on and unmap the matching cards when you want the pack to send them.`);
+      done();
+    },
+  });
+}
 
 function subjectGenderHint(subject) {
   const text = `${subject?.name || ""} ${subject?.description || ""}`.toLowerCase();
@@ -685,6 +703,7 @@ export function createReferenceSubjects({
           kind: "subject",
           characters: refs.subjects.filter((card) => (card.reference_type || "character") === "character"),
           onChange: (rebuild) => { if (rebuild) renderAll(); else renderMapping(); },
+          onCombine: () => combineCardIntoRefPack(subject, refs.subjects, renderAll),
         }));
       }
       if (showMiniMaxNativeVoiceControls && subject.reference_type === "character" && !isExtraSubjectReference(subject)) {

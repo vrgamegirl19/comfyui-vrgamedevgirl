@@ -648,7 +648,7 @@ export function createLyricCues({
         label: `<Subject ${subjectNumber}>`,
         alias: "",
         name,
-        kind: category === "clothing" || category === "object" ? category : (item?.kind || "reference"),
+        kind: ["clothing", "object", "style"].includes(category) ? category : (item?.kind || "reference"),
         cardId,
         // The scene's own "worn / used by" choice wins over the card's "Worn by" link (RefMod items already carry it).
         wears: String(item?.refmod ? item.refmod.wears || "" : segment?.scene_item_users?.[cardId] || item?.wears || ""),

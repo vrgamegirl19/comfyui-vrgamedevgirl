@@ -8,15 +8,19 @@ checks, and the reference definitions and soundscape around the shots) is ``mini
 
 from typing import Any, Callable, Dict, List, Optional
 
+from ...storyboard.scene_card_fields import normalize_speaker_assignments
 from ...storyboard.scene_defaults import normalize_scene_defaults
 from ...storyboard.theatrical_presets import theatrical_project_defaults
 from ...builder.lyric_scenes import is_instrumental_lyric_text
 from ...llm import video_prompt_generation as vid_gen
 from ...minimax import shot_prompt as sp
 from ...minimax import lyric_free_performance as lfp
+from ...minimax.reference_prompting import writer_blocks
 from ...llm.prompts.emotion_expression import emotion_expression_input
 from ...minimax.prompt_assembly import masked_continuation_context, scene_cut_plan, storyboard_cut_plan_for_duration
-from ...minimax.scene_inputs import ordered_reference_items
+from ...minimax.refmod_scene import (
+    attach_refmod_labels, enforce_cast_labels, prompt_reference_items, refmod_label_reserve,
+)
 from ...minimax.settings_payload import minimax_h3_settings_for_scene
 from ..errors import ValidationError
 from ..jobs.manager import JobManager, get_job_manager
@@ -54,10 +58,19 @@ def _scene_context(session: Dict[str, Any], segment: Dict[str, Any], card: Dict[
     settings = minimax_h3_settings_for_scene(session, segment)
     start, end = _number(segment.get("start"), 0.0), _number(segment.get("end"), 0.0)
     duration = max(0.1, end - start)
-    items = ordered_reference_items(session, segment, MODE, index)
+    references = prompt_reference_items(
+        session, segment, MODE, index, _text(settings.get("audio_mode")) or "input_audio")
+    items = references["items"]
     lyric = _text(segment.get("lyric_text"))
     no_character = bool(segment.get("no_character_present"))
     visual_only = bool(segment.get("lyric_no_lip_sync")) or no_character or is_instrumental_lyric_text(lyric)
+    # A speaking scene talks instead of sings: the scene's own performance first, then the project's video type.
+    performance = _text(segment.get("performance_mode") or session.get("video_type")).lower().replace("-", "_").replace(" ", "_")
+    speaking = not visual_only and performance in ("speaking", "short_film", "dialogue", "dialog")
+    dialogue = next((rows for rows in (
+        normalize_speaker_assignments(segment[key])
+        for key in ("minimax_speaker_assignments", "speaker_assignments", "dialogue_cues")
+        if isinstance(segment.get(key), list)) if rows), []) if speaking else []
     # A scene that continues the previous one with masked latent continuation is written as the next moment of that take.
     continuation = None
     previous_shot = ""
@@ -82,6 +95,7 @@ def _scene_context(session: Dict[str, Any], segment: Dict[str, Any], card: Dict[
         "previous_shot": previous_shot,
         "location_contract": location_contract,
         "items": items,
+        "refmod_items": references["refmod_items"],
         "duration": duration,
         "cut_plan": sp.apply_cut_style(
             storyboard_cut_plan_for_duration(duration, int(_number(defaults.get("minimax_h3_cut_frequency"), 0))),
@@ -102,6 +116,8 @@ def _scene_context(session: Dict[str, Any], segment: Dict[str, Any], card: Dict[
         "lyric": "" if visual_only else " ".join(lyric.split()),
         "visual_only": visual_only,
         "no_character": no_character,
+        "speaking": speaking,
+        "dialogue": dialogue,
         "singers": [] if visual_only else list(card.get("lyric_singers") or []),
         "subject_text": "\n".join(f"{r['name']}: {r['description']}" if r["description"] else r["name"] for r in card.get("subject_refs") or []),
         "location_text": "\n".join(filter(None, [
@@ -122,7 +138,9 @@ def generate_scene_prompt(session: Dict[str, Any], folder: str, segment: Dict[st
     """
     ctx = _scene_context(session, segment, card, index)
     if not ctx["items"]:
-        raise ValidationError(f"{card['label']} has no mapped Reference Builder image. Map a character to the scene first.")
+        wanted = ("RefMod or RefPack" if _text((session.get("minimax_h3_settings") or {}).get("pipeline")) == "refmod"
+                  else "Reference Builder image")
+        raise ValidationError(f"{card['label']} has no mapped {wanted}. Map a character to the scene first.")
     labels = sp.reference_labels(ctx["items"])
     timing_fields = {}
     if not ctx["continuation"] and ctx["audio_mode"] != "built_in_audio":
@@ -156,6 +174,9 @@ def generate_scene_prompt(session: Dict[str, Any], folder: str, segment: Dict[st
     compact_core = sp.assemble_prompt([""] * len(sp.shot_plan(plan)), plan, ctx["style"])
     compact_overhead = len(sp.compact_reference_prompt(compact_core, ctx["items"])) - len(compact_core)
     target_limit = sp.HARD_LIMIT - (len(frame["head"]) + len(frame["tail"]) if structured else compact_overhead)
+    if ctx["refmod_items"]:
+        # A RefMod prompt is the shots, with each reference's own label added after the writer is done.
+        target_limit = sp.HARD_LIMIT - refmod_label_reserve(ctx["refmod_items"], len(sp.shot_plan(plan)))
     # The temporal / world effect is added after the shots, so its space is kept back like the rest of the format.
     temporal = ctx["temporal"]
     if temporal:
@@ -186,6 +207,9 @@ def generate_scene_prompt(session: Dict[str, Any], folder: str, segment: Dict[st
                 motion_request=_text(segment.get("i2v_notes")), audio_direction=_text(segment.get("audio_direction")),
                 continuity=_text(segment.get("continuity")),
                 cues=cues or None,
+                performance_mode="speaking" if ctx["speaking"] else "singing", dialogue=ctx["dialogue"],
+                reference_blocks=(writer_blocks(ctx["refmod_items"], ctx["audio_mode"] != "built_in_audio")
+                                  if ctx["refmod_items"] else None),
                 storyboard_context=storyboard_video_context(card, ctx["defaults"]) + (
                     "\n\nThe builder adds this exact video style look to the opening line. Write shots that fit it; do not copy it into the shots:\n"
                     + style_text if style_text else "") + (
@@ -239,6 +263,8 @@ def generate_scene_prompt(session: Dict[str, Any], folder: str, segment: Dict[st
             descriptions = lfp.apply_shots(descriptions, segment, plan, performer, performer_labels, session)
         elif cues:
             descriptions = [sp.enforce_cue_shot(text, cue) for text, cue in zip(descriptions, cues)]
+        elif ctx["speaking"]:
+            descriptions = [sp.speaking_wording(text, ctx["audio_mode"] == "built_in_audio") for text in descriptions]
         elif ctx["lyric"] and ctx["audio_mode"] != "built_in_audio" and labels:
             # The prompt must say what the character sings: the lyric goes in the shot as <d>[English] words.</d>.
             cast = [l for l in labels if l["kind"] == "subject"] or labels
@@ -247,9 +273,17 @@ def generate_scene_prompt(session: Dict[str, Any], folder: str, segment: Dict[st
         if (ctx["audio_mode"] != "built_in_audio"
                 and str(segment.get("performance_mode") or session.get("video_type") or "singing") == "singing"):
             descriptions = [lfp.strip_singing_articulation(text) for text in descriptions]
+        if ctx["refmod_items"]:
+            subjects = list(zip(labels, ctx["items"]))
+            garments = [label for label, item in subjects if item["refmod"]["category"] == "clothing"]
+            people = [label for label, item in subjects if item["refmod"]["category"] in ("character", "extra")]
+            descriptions = [enforce_cast_labels(text, people, garments) for text in descriptions]
         core = sp.assemble_prompt(descriptions, plan, ctx["style"], style_text)
         styled = apply_fx(core, ctx["defaults"])
-        prompt = sp.wrap_reference_prompt(styled, frame) if structured else sp.compact_reference_prompt(styled, ctx["items"])
+        if ctx["refmod_items"]:
+            prompt = attach_refmod_labels(styled, ctx["refmod_items"])
+        else:
+            prompt = sp.wrap_reference_prompt(styled, frame) if structured else sp.compact_reference_prompt(styled, ctx["items"])
         prompt = append_temporal_world_effect(prompt, temporal)
         try:
             sp.validate_prompt(core, plan)

@@ -5,15 +5,48 @@
 // A RefMod reference is a Reference Builder card with source "refmod" and card.refmod = { name, kind, tokens, strength }.
 // The Text Encode with RefMods node numbers visual mods per kind in loader order: <Picture n> for single-frame mods,
 // <Video n> for mods with several frames, and <Audio n> for audio. Mods with strength 0 are skipped.
+//
+// A card whose refmod carries a "pack" names a RefPack. It gives one item per part the scene uses: the parts that make
+// up the card itself (a character's face) join into the card's own item, and every other part (an outfit, a voice) is
+// an item of its own with the id "card id#part id". A picture part takes one <Picture n> per picture. The scene audio
+// is always <Audio 1>, so voice parts are numbered after it.
 
 export const KIND_LABELS = { image: "Picture", video: "Video", audio: "Audio" };
-export const CATEGORY_RANK = { character: 0, extra: 1, clothing: 2, object: 3, background: 4, style: 5 };
+export const CATEGORY_RANK = { character: 0, extra: 1, clothing: 2, object: 3, background: 4, style: 5, motion: 6, voice: 7 };
+// The role that makes a pack what its type says. Twin of TYPE_MAIN_ROLE in minimax/refpack_format.py.
+export const PACK_TYPE_MAIN_ROLE = {
+  character: "identity", creature: "identity", location: "location", outfit: "outfit", style: "style", object: "object",
+  prop: "object", vehicle: "object", motion: "motion", voice: "voice",
+};
+// What each part of a pack is in a scene when it is not part of the card itself: [category, reference type].
+const PART_CATEGORIES = {
+  identity: ["character", "character"], outfit: ["clothing", "outfit"], location: ["background", "environment"],
+  style: ["style", "style"], object: ["object", "object"], motion: ["motion", "other"], voice: ["voice", "other"],
+};
 
 const text = (value) => String(value ?? "").trim();
 
 export function isRefmodCard(card) {
   return Boolean(card && typeof card === "object" && text(card.source) === "refmod"
     && card.refmod && typeof card.refmod === "object" && text(card.refmod.name));
+}
+
+// The pack part of a card's refmod, cleaned. Null when the card names a single RefMod.
+export function cleanCardPack(pack) {
+  if (!pack || typeof pack !== "object" || !Array.isArray(pack.parts)) return null;
+  const whole = (value) => Math.max(0, Math.trunc(Number(value) || 0));
+  const parts = pack.parts.filter((part) => part && typeof part === "object" && text(part.id)).map((part) => ({
+    id: text(part.id), role: text(part.role), label: text(part.label), description: text(part.description),
+    default: part.default !== false, kind: ["image", "video", "audio"].includes(text(part.kind)) ? text(part.kind) : "image",
+    count: Math.max(1, whole(part.count)), tokens: whole(part.tokens),
+    // A motion part: saved as a pose video, and how many frames at 24 fps the movement lasts.
+    ...(part.pose === true ? { pose: true } : {}), ...(whole(part.frames) ? { frames: whole(part.frames) } : {}),
+  }));
+  const cleaned = { type: text(pack.type), parts };
+  // The pack author's instructions for whoever writes prompts with it.
+  if (text(pack.notes)) cleaned.notes = text(pack.notes);
+  if (Array.isArray(pack.on)) cleaned.on = pack.on.map(text).filter(Boolean);
+  return cleaned;
 }
 
 // The RefMod part of a card, cleaned, for places that rebuild cards field by field (the storyboard catalog). Returns {}
@@ -31,10 +64,23 @@ export function refmodCardFields(card) {
       strength: Math.min(1, Math.max(0, number(refmod.strength ?? 1, 1))),
     },
   };
+  const pack = cleanCardPack(refmod.pack);
+  if (pack) {
+    fields.refmod.kind = "pack";
+    fields.refmod.pack = pack;
+  }
   if (text(card.reference_type)) fields.reference_type = text(card.reference_type);
   if (text(card.wears)) fields.wears = text(card.wears);
   if (text(card.clothing_set)) fields.clothing_set = text(card.clothing_set);
   if (card.follow === false) fields.follow = false;
+  return fields;
+}
+
+// The card fields as one scene sends them: a pack card carries the parts that scene chose.
+export function refmodSceneCardFields(card, scene) {
+  const fields = refmodCardFields(card);
+  const chosen = scene?.scene_pack_parts?.[text(card?.id)];
+  if (fields.refmod?.pack && Array.isArray(chosen)) fields.refmod.pack = { ...fields.refmod.pack, on: chosen.map(text).filter(Boolean) };
   return fields;
 }
 
@@ -79,6 +125,52 @@ function itemFor(card, kind) {
   };
 }
 
+// The parts of a pack card a scene uses, in pack order: the scene's own choice (choices[card id]) wins, then the
+// card's (pack.on), then the pack's defaults. Twin of pack_parts_for_card in minimax/refmod_scene.py.
+export function packPartsForCard(card, choices) {
+  const pack = card?.refmod?.pack;
+  const parts = (Array.isArray(pack?.parts) ? pack.parts : []).filter((part) => part && text(part.id));
+  const scene = choices && typeof choices === "object" ? choices[text(card?.id)] : undefined;
+  const chosen = Array.isArray(scene) ? scene : pack?.on;
+  if (!Array.isArray(chosen)) return parts.filter((part) => part.default !== false);
+  const wanted = new Set(chosen.map(text));
+  return parts.filter((part) => wanted.has(text(part.id)));
+}
+
+function packEntry(base, parts) {
+  return {
+    ...base, pack: true, parts: parts.map((part) => text(part.id)), kind: text(parts[0].kind) || "image",
+    count: parts.reduce((sum, part) => sum + Math.max(1, Math.trunc(Number(part.count) || 1)), 0),
+    tokens: parts.reduce((sum, part) => sum + Math.trunc(Number(part.tokens) || 0), 0),
+    ...(parts.some((part) => part.pose === true) ? { pose: true } : {}),
+    ...(parts.some((part) => part.frames) ? { frames: Math.max(...parts.map((part) => Math.trunc(Number(part.frames) || 0))) } : {}),
+  };
+}
+
+function packItems(card, kind, choices) {
+  const base = itemFor(card, kind);
+  const own = { ...base, pack_owner: base.name, pack_notes: text(card.refmod.pack.notes) };
+  const mainRole = PACK_TYPE_MAIN_ROLE[text(card.refmod.pack.type)] || "identity";
+  const parts = packPartsForCard(card, choices);
+  const main = parts.filter((part) => text(part.role) === mainRole);
+  // Movement and voice packs are not a person or a thing, whatever type their card was given.
+  if ((mainRole === "motion" || mainRole === "voice") && own.category !== "extra") own.category = mainRole;
+  const items = [];
+  if (main.length) items.push(packEntry(own, main.filter((part) => text(part.kind) === text(main[0].kind))));
+  const person = own.category === "character" || own.category === "extra";
+  for (const part of parts) {
+    const role = text(part.role);
+    if (role === mainRole || !PART_CATEGORIES[role]) continue;
+    const [category, referenceType] = PART_CATEGORIES[role];
+    const cardId = `${own.card_id}#${text(part.id)}`;
+    items.push(packEntry({
+      ...own, key: `${kind}:${cardId}`, card_id: cardId, name: `${own.name}'s ${text(part.label) || role}`, category,
+      reference_type: referenceType, description: text(part.description), wears: person ? own.card_id : own.wears,
+    }, [part]));
+  }
+  return items;
+}
+
 function splitIds(value) {
   if (Array.isArray(value)) return value.map(text).filter(Boolean);
   return String(value ?? "").split(",").map((item) => item.trim()).filter(Boolean);
@@ -107,10 +199,11 @@ export function sceneSubjectCards(scene, subjectCards) {
 //   locationCard: the scene's location card or null
 //   allSubjects:  every subject card (clothing cards are found here)
 //   override:     { characterId: clothing card id(s) } chosen for this scene ("" means none)
+//   partChoices:  segment.scene_pack_parts, the parts each pack card uses in this scene
 // Clothing is used in a scene only when the scene selects it (it is one of subjectCards). Its "wears" link says who wears
 // it, and decides where it sits in the order and how the prompt words it, but never adds it to a scene by itself, so an
 // unselected clothing card is not sent to the render. An override (no longer set by any control) can still name cards.
-export function composeRefmodItems(subjectCards, extraCards, locationCard, allSubjects, override = {}) {
+export function composeRefmodItems(subjectCards, extraCards, locationCard, allSubjects, override = {}, partChoices = {}) {
   const chosenFor = override && typeof override === "object" ? override : {};
   let items = [];
   const seen = new Set();
@@ -120,7 +213,8 @@ export function composeRefmodItems(subjectCards, extraCards, locationCard, allSu
     const key = `${kind}:${text(card.id)}`;
     if (seen.has(key)) return;
     seen.add(key);
-    items.push(itemFor(card, kind));
+    if (card.refmod.pack && typeof card.refmod.pack === "object") items.push(...packItems(card, kind, partChoices));
+    else items.push(itemFor(card, kind));
   };
   for (const card of subjectCards || []) add(card, "subject");
   for (const card of extraCards || []) add(card, "extra");
@@ -152,23 +246,47 @@ export function applySceneItemUsers(items, users) {
 }
 
 // Add a label (for example "<Video 2>") to each item the way Text Encode with RefMods numbers them. Items with strength 0
-// get an empty label. With includeAudio an entry for the scene audio mod ("<Audio 1>") is appended.
-export function assignLabels(items, includeAudio = false) {
-  const counters = { image: 0, video: 0, audio: 0 };
+// get an empty label. An item with several references (a pack's picture part) also gets "labels", one per reference.
+// sceneAudio says the render has the scene audio, which is <Audio 1>, so voice items are numbered after it. With
+// includeAudio an entry for the scene audio mod is appended.
+export function assignLabels(items, includeAudio = false, sceneAudio = includeAudio) {
+  const counters = { image: 0, video: 0, audio: sceneAudio ? 1 : 0 };
   const labelled = items.map((item) => {
-    const kind = item.kind === "image" || item.kind === "video" ? item.kind : "video";
-    if (item.strength <= 0) return { ...item, label: "" };
-    counters[kind] += 1;
-    return { ...item, label: `<${KIND_LABELS[kind]} ${counters[kind]}>` };
+    const kind = Object.prototype.hasOwnProperty.call(KIND_LABELS, item.kind) ? item.kind : "video";
+    const labels = [];
+    if (item.strength > 0) {
+      for (let index = 0; index < Math.max(1, Math.trunc(Number(item.count) || 1)); index += 1) {
+        counters[kind] += 1;
+        labels.push(`<${KIND_LABELS[kind]} ${counters[kind]}>`);
+      }
+    }
+    return { ...item, label: labels[0] || "", ...(item.pack ? { labels } : {}) };
   });
-  if (includeAudio) {
-    counters.audio += 1;
+  if (includeAudio && sceneAudio) {
     labelled.push({
       key: "audio:scene", card_id: "", name: "Scene audio", category: "audio", reference_type: "audio", mod_name: "",
-      kind: "audio", strength: 1, tokens: 0, description: "", wears: "", label: `<Audio ${counters.audio}>`,
+      kind: "audio", strength: 1, tokens: 0, description: "", wears: "", label: "<Audio 1>",
     });
   }
   return labelled;
+}
+
+// How far a scene's length may differ from its movement clip before it is mentioned.
+export const MOTION_LENGTH_SLACK = 0.25;
+
+// One line for each movement whose clip is not as long as the scene. Twin of motion_length_warnings.
+export function motionLengthWarnings(items, sceneSeconds) {
+  return (items || []).filter((item) => {
+    const frames = Math.trunc(Number(item.frames) || 0);
+    return item.category === "motion" && frames && (item.strength ?? 1) > 0 && sceneSeconds > 0
+      && Math.abs(sceneSeconds - frames / 24) > MOTION_LENGTH_SLACK;
+  }).map((item) => `${item.name}: the movement clip is ${(item.frames / 24).toFixed(2)} s and the scene is ${sceneSeconds.toFixed(2)} s. A movement is copied best when the scene is as long as its clip.`);
+}
+
+// The end that makes a scene starting at `start` as long as a clip of `frames` at 24 fps. Rounded down to a millisecond,
+// so the render never asks for one frame more than the clip has.
+export function clipSceneEnd(start, frames) {
+  return Math.floor((Number(start || 0) + frames / 24) * 1000 + 1e-6) / 1000;
 }
 
 export function totalTokens(items) {
@@ -260,6 +378,14 @@ export function attachRefmodLabels(promptText, items) {
   const sentenceFor = (item) => {
     if (item.category === "background") return `The setting is ${item.label}.`;
     if (item.category === "style") return `The visual style follows ${item.label}.`;
+    if (item.category === "voice") {
+      const speaker = userLabel(item);
+      return speaker ? `${speaker} has the voice heard in ${item.label}.` : `The voice in the scene is the one heard in ${item.label}.`;
+    }
+    if (item.category === "motion") {
+      const mover = userLabel(item);
+      return mover ? `${mover} performs the movement shown in ${item.label}.` : `The movement follows ${item.label}.`;
+    }
     const main = mainLabel();
     if (item.category === "clothing") return main ? `${main} wears ${item.label} (${item.name}).` : `${item.label} (${item.name}) is worn in the scene.`;
     if (item.category === "object") {
@@ -271,9 +397,29 @@ export function attachRefmodLabels(promptText, items) {
     }
     return `${item.label} (${item.name}) is in the scene.`;
   };
+  // A sentence the writer did not write goes at the end of the first shot, or at the end of a prompt without shots.
+  const addSentence = (extra, last = false) => {
+    const shots = [...text.matchAll(/\[Shot \d+\]/g)].map((match) => match.index);
+    if (!shots.length) {
+      text = `${text.trimEnd()} ${extra}`;
+      return;
+    }
+    const start = last ? shots[shots.length - 1] : shots[0];
+    // The last shot ends where the next section of an assembled prompt begins.
+    const following = text.slice(start).search(/\n\s*\n(?=[a-z_]+:\n)/);
+    const end = !last && shots.length > 1 ? shots[1] : following >= 0 ? start + following : text.length;
+    const block = text.slice(start, end);
+    const trailing = block.match(/\s*$/)[0];
+    text = `${text.slice(0, start)}${block.slice(0, block.length - trailing.length)} ${extra}${trailing}${text.slice(end)}`;
+  };
   const missing = labelled.filter((item) => !text.includes(item.label));
   for (const item of missing) {
     const wearer = item.category === "clothing" ? labelled.find((candidate) => candidate.card_id === item.wears && text.includes(candidate.label)) : null;
+    // Somebody already shown in one outfit changes into the next; they never wear both.
+    if (wearer && labelled.some((other) => other !== item && other.category === "clothing" && other.wears === item.wears && text.includes(other.label))) {
+      addSentence(`Later in the scene, ${wearer.label} (${wearer.name}) wears ${item.label} (${item.name}) instead.`, true);
+      continue;
+    }
     if (wearer) {
       // After the wearer's label and its "(name)", so the name stays next to the person it names.
       const at = text.indexOf(wearer.label);
@@ -284,16 +430,14 @@ export function attachRefmodLabels(promptText, items) {
       text = `${text.slice(0, end)}, wearing ${item.label} (${item.name})${closing}${text.slice(end)}`;
       continue;
     }
-    const extra = sentenceFor(item);
-    const shots = [...text.matchAll(/\[Shot \d+\]/g)].map((match) => match.index);
-    if (!shots.length) {
-      text = `${text.trimEnd()} ${extra}`;
-      continue;
-    }
-    const end = shots.length > 1 ? shots[1] : text.length;
-    const block = text.slice(shots[0], end);
-    const trailing = block.match(/\s*$/)[0];
-    text = `${text.slice(0, shots[0])}${block.slice(0, block.length - trailing.length)} ${extra}${trailing}${text.slice(end)}`;
+    addSentence(sentenceFor(item));
+  }
+  // A pack part with several pictures names the others once, so every one of them is tied to what it shows.
+  for (const item of labelled) {
+    const others = (item.labels || []).slice(1).filter((label) => !text.includes(label));
+    if (!others.length) continue;
+    const list = others.length === 1 ? others[0] : `${others.slice(0, -1).join(", ")} and ${others[others.length - 1]}`;
+    addSentence(`${list} also ${others.length === 1 ? "shows" : "show"} ${item.name}.`);
   }
   return text;
 }
@@ -336,10 +480,11 @@ export function enforceCastLabels(shotText, people = [], garments = []) {
   return result.replace(/ {2,}/g, " ").trim();
 }
 
-// The ordered list the render payload carries (visual mods only).
+// The ordered list the render payload carries: everything but the scene audio, which the render adds itself.
 export function referencePayload(items) {
   return items.filter((item) => item.mod_name).map((item) => ({
     name: item.mod_name, strength: item.strength, kind: item.kind, label: item.label || "",
     card_id: item.card_id, display_name: item.name, category: item.category,
+    ...(item.pack ? { pack: true, parts: [...item.parts], labels: [...(item.labels || [])] } : {}),
   }));
 }
