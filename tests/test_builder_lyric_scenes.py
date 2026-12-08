@@ -207,5 +207,15 @@ class LengthRuleTests(unittest.TestCase):
                     self.assertGreaterEqual(d, 3.5 - 0.02, f"trial {trial}: {durations(segments)}")
 
 
+class WordsOntoScenesTests(unittest.TestCase):
+    def test_a_held_last_word_moves_on_for_whisper_but_not_for_exact_times(self):
+        scenes = [{"start": 0.0, "end": 10.0}, {"start": 10.0, "end": 20.0}]
+        line = {"type": "vocal", "text": "stay here", "start": 6.0, "end": 10.4,
+                "words": [{"text": "stay", "start": 6.0, "end": 7.0}, {"text": "here", "start": 9.5, "end": 9.9}]}
+        self.assertEqual(ls.lyrics_for_scenes({"segments": [line]}, scenes), ["stay", "here"])
+        exact = {"mode": "timed_words", "segments": [line]}
+        self.assertEqual(ls.lyrics_for_scenes(exact, scenes), ["stay here", "[instrumental]"])
+
+
 if __name__ == "__main__":
     unittest.main()

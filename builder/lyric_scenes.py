@@ -225,6 +225,73 @@ def lyric_section_map_from_reference_text(text: Any) -> Dict[str, str]:
     return mapping
 
 
+def _match_key(value: Any) -> str:
+    return "".join(character for character in str(value or "").casefold() if character.isalnum())
+
+
+def lyrics_for_scenes(
+    payload: Dict[str, Any], segments: List[Dict[str, Any]], instrumental_text: str = DEFAULT_INSTRUMENTAL_TEXT,
+) -> List[Optional[str]]:
+    """The words sung inside each existing scene, in the order of ``segments``.
+
+    Twin of ``mapTimestampedReferenceLyricsToExistingScenes`` (Transcribe Existing Scenes): each word goes to the scene
+    holding its middle, a line without usable word times goes where it starts, and a scene with no words gets the
+    instrumental text. ``None`` marks a scene without a usable time range.
+    """
+    ordered = sorted(
+        (
+            (_number(segment.get("start"), -1.0), _number(segment.get("end"), -1.0), index)
+            for index, segment in enumerate(segments)
+        ),
+    )
+    ordered = [scene for scene in ordered if scene[0] >= 0 and scene[1] > scene[0]]
+    result: List[Optional[str]] = [None] * len(segments)
+    if not ordered:
+        return result
+
+    def scene_for(time: float) -> int:
+        for position, (start, end, _) in enumerate(ordered):
+            last = position == len(ordered) - 1
+            if time >= start - 0.001 and (time < end - 0.001 or (last and time <= end + 0.001)):
+                return position
+        return min(
+            range(len(ordered)),
+            key=lambda position: ordered[position][0] - time if time < ordered[position][0]
+            else max(0.0, time - ordered[position][1]),
+        )
+
+    assigned: List[List[str]] = [[] for _ in ordered]
+    exact = payload.get("mode") == "timed_words"  # word times from ElevenLabs or the caller
+    for line in payload.get("segments") or []:
+        if not isinstance(line, dict) or str(line.get("type") or "vocal").lower() != "vocal":
+            continue
+        text = clean_timestamped_lyric_text(line.get("text"))
+        words = [
+            (_number(word.get("start"), -1.0), _number(word.get("end"), -1.0), _text(word.get("text")))
+            for word in line.get("words") or [] if isinstance(word, dict)
+        ]
+        words = sorted(word for word in words if word[2] and word[0] >= 0)
+        if not words or (text and _match_key("".join(word[2] for word in words)) != _match_key(text)):
+            if text:
+                assigned[scene_for(_number(line.get("start")))].append(text)
+            continue
+        line_end = _number(line.get("end"))
+        for number, (start, end, word) in enumerate(words):
+            position = scene_for((start + end) / 2.0 if end > start else start)
+            # Whisper often cuts a held last word short just before a scene change although the vocal runs on.
+            # Exact word times end where the word is heard to end, so those stay put.
+            if not exact and number == len(words) - 1 and position + 1 < len(ordered):
+                boundary = ordered[position + 1][0]
+                if end <= boundary + 0.001 and boundary - end <= 0.25 and line_end > boundary + 0.001:
+                    position += 1
+            assigned[position].append(word)
+
+    empty = _text(instrumental_text) or DEFAULT_INSTRUMENTAL_TEXT
+    for position, (_, _, index) in enumerate(ordered):
+        result[index] = " ".join(assigned[position]) if assigned[position] else empty
+    return result
+
+
 def apply_lyric_sections(segments: List[Dict[str, Any]], reference_text: Any) -> int:
     """Set ``lyric_section`` on scenes from the reference lyrics. Returns how many were set."""
     section_map = lyric_section_map_from_reference_text(reference_text)

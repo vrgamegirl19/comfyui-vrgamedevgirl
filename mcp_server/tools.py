@@ -1028,7 +1028,7 @@ ALL_TOOLS: Dict[str, ToolDefinition] = {
     ),
     "lyrics_transcribe": ToolDefinition(
         name="lyrics_transcribe",
-        description="Transcribe audio into timed lyrics using Whisper (T16).",
+        description="Time the song's words and put them on the scenes (T16). Same as lyrics_align: ElevenLabs when a key is saved, else Whisper. Runs as a job (use job_wait).",
         input_schema={
             "type": "object",
             "properties": {
@@ -1565,15 +1565,21 @@ ALL_TOOLS: Dict[str, ToolDefinition] = {
     "lyrics_align": ToolDefinition(
         name="lyrics_align",
         description=(
-            "Time the project's lyrics against its song with the Builder's Stable-ts workflow (T54). Runs as a job "
-            "(use job_wait). Needs project audio and lyrics. Saves the timed lines in the project."
+            "Time the song's words and write them onto the scenes already on the timeline, where they show in the lyric "
+            "lane (T54). Scene timing, images and videos are not changed. Uses ElevenLabs when a key is saved (spends "
+            "credits), else local Whisper. Without project lyrics the words are transcribed from the song. With no "
+            "scenes yet it only saves the timing, so use timeline_from_lines. Runs as a job (use job_wait)."
         ),
         input_schema={
             "type": "object",
             "properties": {
                 "project_id": {"type": "string"},
-                "segment_mode": {"type": "string", "enum": ["reference_lines", "exact_reference_lines", "reference_stanzas", "whisper_chunks"], "default": "reference_lines"},
+                "segment_mode": {"type": "string", "enum": ["reference_lines", "exact_reference_lines", "reference_stanzas", "whisper_chunks"], "description": "Only used when there are no scenes yet"},
                 "language": {"type": "string", "default": "english"},
+                "use_elevenlabs": {"type": "boolean", "default": True, "description": "False times with local Whisper even when a key is saved"},
+                "words": {"type": "array", "items": {"type": "object"}, "description": "Timings from another transcriber: [{text, start, end}] in seconds"},
+                "apply_to_timeline": {"type": "boolean", "default": True, "description": "False only saves the timing"},
+                "replace_all": {"type": "boolean", "default": True, "description": "False fills only scenes that have no lyric"},
                 "include_instrumental_gaps": {"type": "boolean", "default": True},
                 "min_gap_seconds": {"type": "number", "default": 2.0},
                 "vocal_tail_padding_seconds": {"type": "number", "default": 0.6},
@@ -1589,7 +1595,8 @@ ALL_TOOLS: Dict[str, ToolDefinition] = {
             "lyrics (or reuses a saved timing), makes one scene per lyric line, fills instrumental gaps, then merges "
             "scenes shorter than min_scene_seconds and cuts scenes longer than max_scene_seconds. Runs as a job "
             "(use job_wait). Refuses to replace existing scenes unless replace_existing is true, and never "
-            "replaces scenes that already have images or videos."
+            "replaces scenes that already have images or videos. Times the words with ElevenLabs when a key is "
+            "saved, else local Whisper, and transcribes the song when there are no lyrics."
         ),
         input_schema={
             "type": "object",
@@ -1597,7 +1604,9 @@ ALL_TOOLS: Dict[str, ToolDefinition] = {
                 "project_id": {"type": "string"},
                 "min_scene_seconds": {"type": "number", "default": 3.5},
                 "max_scene_seconds": {"type": "number", "default": 10.0},
-                "segment_mode": {"type": "string", "enum": ["reference_lines", "exact_reference_lines", "reference_stanzas", "whisper_chunks"], "default": "reference_lines"},
+                "segment_mode": {"type": "string", "enum": ["reference_lines", "exact_reference_lines", "reference_stanzas", "whisper_chunks"]},
+                "use_elevenlabs": {"type": "boolean", "default": True},
+                "words": {"type": "array", "items": {"type": "object"}, "description": "Timings from another transcriber: [{text, start, end}] in seconds"},
                 "enforce_lengths": {"type": "boolean", "default": True, "description": "False keeps one scene per lyric line whatever its length"},
                 "replace_existing": {"type": "boolean", "default": False},
                 "use_saved_alignment": {"type": "boolean", "default": False, "description": "Reuse the timing from lyrics_align instead of running it again"},

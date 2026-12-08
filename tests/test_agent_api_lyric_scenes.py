@@ -138,6 +138,11 @@ class EnforceLengthTests(Base):
 class AlignAndCreateTests(Base):
     def setUp(self):
         super().setUp()
+        # No key by default, so a key saved on this machine is never used by a test.
+        self.key = ""
+        key_patch = patch.object(lyrics_orch, "project_elevenlabs_key", lambda session: self.key)
+        key_patch.start()
+        self.addCleanup(key_patch.stop)
         self.fake = orch.FakeComfyClient()
         orch.set_comfy_client(self.fake)
         self.graphs = []
@@ -243,9 +248,110 @@ class AlignAndCreateTests(Base):
         session["audio_path"] = self.audio
         session["lyric_mapper"] = {}
         self.write_session(session)
-        job = self.run_job("lyrics.align", {})
+        job = self.run_job("lyrics.align", {"segment_mode": "reference_lines"})
         self.assertEqual(job.status, jobs_mod.JobStatus.FAILED)
         self.assertIn("lyrics", str(job.error).lower())
+
+    def test_without_lyrics_the_words_are_transcribed_from_the_song(self):
+        session = self.read_session()
+        session["lyric_mapper"] = {}
+        self.write_session(session)
+        job = self.run_job("lyrics.align", {})
+        self.assertEqual(job.status, jobs_mod.JobStatus.SUCCEEDED, job.error)
+        self.assertEqual(self.graphs[0]["segment_mode"], "whisper_chunks")
+
+    def seed_two_scenes(self):
+        session = self.read_session()
+        session["segments"] = [
+            {"id": "seg_a", "start": 0, "end": 8, "approved_image_path": "x.png"},
+            {"id": "seg_b", "start": 8, "end": 12, "lyric_text": "mine"},
+            {"id": "seg_c", "start": 12, "end": 24},
+        ]
+        self.write_session(session)
+
+    def test_align_writes_the_words_onto_existing_scenes_and_keeps_their_timing_and_media(self):
+        self.seed_two_scenes()
+        job = self.run_job("lyrics.align", {})
+        self.assertEqual(job.status, jobs_mod.JobStatus.SUCCEEDED, job.error)
+        session = self.read_session()
+        first, second, third = session["segments"]
+        self.assertEqual(first["lyric_text"], "Slide in the room She looking for a king")
+        self.assertEqual((second["lyric_text"], second["lyric_no_lip_sync"]), ("[instrumental]", True))
+        self.assertEqual(third["lyric_text"], "I get the bag Then I'm out")
+        self.assertEqual((first["start"], first["end"], first["approved_image_path"]), (0, 8, "x.png"))
+        self.assertTrue(session["show_timeline_lyric_notes"])
+        self.assertEqual((job.result["scenes_updated"], job.result["source"]), (3, "whisper"))
+        self.assertEqual(self.graphs[0]["segment_mode"], "reference_scene_words")
+
+    def test_only_empty_scenes_are_filled_or_none_when_asked(self):
+        self.seed_two_scenes()
+        self.run_job("lyrics.align", {"replace_all": False})
+        self.assertEqual(self.read_session()["segments"][1]["lyric_text"], "mine")
+        self.seed_two_scenes()
+        self.run_job("lyrics.align", {"apply_to_timeline": False})
+        self.assertNotIn("lyric_text", self.read_session()["segments"][0])
+
+    def test_a_chosen_no_lip_sync_stays_but_an_automatic_one_is_redone(self):
+        session = self.read_session()
+        session["segments"] = [
+            {"id": "seg_a", "start": 0, "end": 8, "lyric_no_lip_sync": True},
+            {"id": "seg_b", "start": 8, "end": 12, "lyric_text": "mine"},
+            {"id": "seg_c", "start": 12, "end": 24, "lyric_text": "[instrumental]", "lyric_no_lip_sync": True},
+        ]
+        self.write_session(session)
+        self.run_job("lyrics.align", {})
+        flags = [s["lyric_no_lip_sync"] for s in self.read_session()["segments"]]
+        self.assertEqual(flags, [True, True, False])
+
+    def test_a_saved_elevenlabs_key_times_the_vocals_with_scribe(self):
+        self.key = "xi-test"
+        words = [{"text": "Slide", "start": 2.0, "end": 2.4}]
+        with patch.object(lyrics_orch, "_vocal_stem", return_value="vocals.wav") as stem, \
+                patch.object(lyrics_orch, "transcribe_words", return_value=words) as scribe, \
+                patch.object(lyrics_orch, "_probe_video_duration_seconds", return_value=24.0):
+            job = self.run_job("lyrics.align", {})
+        self.assertEqual(job.status, jobs_mod.JobStatus.SUCCEEDED, job.error)
+        stem.assert_called_once_with(self.folder, self.audio)
+        scribe.assert_called_once_with("xi-test", "vocals.wav")
+        self.assertEqual((self.graphs[0]["timed_words"], self.graphs[0]["duration_seconds"]), (words, 24.0))
+        self.assertEqual(job.result["source"], "elevenlabs")
+
+    def test_a_failing_elevenlabs_call_falls_back_to_whisper_and_says_so(self):
+        self.key = "xi-test"
+        with patch.object(lyrics_orch, "_vocal_stem", return_value="vocals.wav"), \
+                patch.object(lyrics_orch, "transcribe_words", side_effect=ValueError("The ElevenLabs account is out of credits")):
+            job = self.run_job("timeline.from_lines", {})
+        self.assertEqual(job.status, jobs_mod.JobStatus.SUCCEEDED, job.error)
+        self.assertEqual(job.result["source"], "whisper")
+        self.assertIn("out of credits", job.result["warnings"][0])
+        self.assertNotIn("timed_words", self.graphs[0])
+
+    def test_the_vocal_stem_is_split_once_and_again_when_the_song_changes(self):
+        stems = os.path.join(self.folder, "project_audio", "stems")
+        vocals = os.path.join(stems, "vocals.wav")
+
+        def split(payload):
+            os.makedirs(stems, exist_ok=True)
+            shutil.copy(self.audio, vocals)
+            with open(os.path.join(stems, "stems.json"), "w", encoding="utf-8") as handle:
+                json.dump({"source_path": payload["audio_path"]}, handle)
+            return {"vocals_path": vocals}
+
+        with patch.object(lyrics_orch.audio_stems, "separate_project_audio", side_effect=split) as separate:
+            self.assertEqual(lyrics_orch._vocal_stem(self.folder, self.audio), vocals)
+            self.assertEqual(lyrics_orch._vocal_stem(self.folder, self.audio), vocals)
+            self.assertEqual(separate.call_count, 1)
+            newer = os.path.getmtime(vocals) + 10
+            os.utime(self.audio, (newer, newer))
+            lyrics_orch._vocal_stem(self.folder, self.audio)
+            self.assertEqual(separate.call_count, 2)
+
+    def test_elevenlabs_can_be_turned_off(self):
+        self.key = "xi-test"
+        with patch.object(lyrics_orch, "transcribe_words") as scribe:
+            job = self.run_job("lyrics.align", {"use_elevenlabs": False})
+        self.assertEqual(job.result["source"], "whisper")
+        scribe.assert_not_called()
 
     def test_output_without_timed_lines_is_an_error_not_an_empty_timeline(self):
         original = self.fake.queue_prompt
