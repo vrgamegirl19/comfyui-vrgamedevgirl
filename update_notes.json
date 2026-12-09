@@ -3,6 +3,38 @@
   "product": "AI Video Builder",
   "releases": [
     {
+      "id": "2026-12-08-v10-0-12-lyrics-on-the-timeline",
+      "version": "10.0.12",
+      "date": "2026-12-08",
+      "title": "Lyrics timed by an agent land on the timeline",
+      "commit": "9ef5af91b304ba35a407f4158e750254c0a38df2",
+      "restart_required": true,
+      "guide_url": "https://github.com/vrgamegirl19/comfyui-vrgamedevgirl/blob/main/Workflows/LTX-2_Workflows/Video_Builder/readme.md",
+      "sections": [
+        {
+          "title": "Added",
+          "items": [
+            "Agents (API and MCP): lyrics_align writes the words onto the scenes already on the timeline and turns on the lyric lane. Scene timing, images and videos are not changed.",
+            "Agents: words are timed with ElevenLabs Scribe on the vocals when an ElevenLabs key is saved (this spends credits), else with local Whisper. use_elevenlabs: false forces Whisper, and words takes timings from another transcriber.",
+            "VRGDG Timestamped Lyrics Extractor: a new timed_words_json input for word timings from another source."
+          ]
+        },
+        {
+          "title": "Improved",
+          "items": [
+            "Agents: lyrics_align and timeline_from_lines transcribe the song when the project has no lyrics."
+          ]
+        },
+        {
+          "title": "Compatibility Notes",
+          "items": [
+            "Restart ComfyUI after updating, so the lyric extractor has its new input.",
+            "The Video Builder's own Transcribe buttons still use Whisper."
+          ]
+        }
+      ]
+    },
+    {
       "id": "2026-11-28-v10-0-11-refpacks-startup-node-check",
       "version": "10.0.11",
       "date": "2026-11-28",
@@ -128,48 +160,6 @@
           "items": [
             "No code changed in this build, so updating needs no restart.",
             "If protobuf was already downgraded on your install, run python_embeded\\python.exe -m pip install -U protobuf from the ComfyUI folder, then restart ComfyUI. If nothing else of yours uses google-generativeai, remove it with pip uninstall google-generativeai google-ai-generativelanguage so a later pip run does not pin protobuf again."
-          ]
-        }
-      ]
-    },
-    {
-      "id": "2026-11-13-v10-0-7-rtx-fallback-moss-loras-snap-llm-names",
-      "version": "10.0.7",
-      "date": "2026-11-13",
-      "title": "RTX resize fallback, MOSS-Image LoRA installs, a working Snap and LLM names in the Builder",
-      "commit": "12b831c154358c69ceffc550fddbdde40eef09b8",
-      "restart_required": true,
-      "guide_url": "https://github.com/vrgamegirl19/comfyui-vrgamedevgirl/blob/main/Workflows/LTX-2_Workflows/Video_Builder/readme.md",
-      "sections": [
-        {
-          "title": "Added",
-          "items": [
-            "Added an nvidia-vfx card to the Custom Nodes window. It installs the optional NVIDIA RTX Video Super Resolution library with pip from NVIDIA's index (about 800 MB) without ComfyUI-Manager, and Install Missing Nodes leaves it alone."
-          ]
-        },
-        {
-          "title": "Improved",
-          "items": [
-            "Labels, tooltips, placeholders and messages in the Video Builder now name the LLM Runner you selected (LM Studio, LLM API, Qwen Local or Custom Server) instead of always saying Gemma. Gemma Local keeps its wording, and the Gemma-only settings, Prompt Creator and the built-in Gemma4 Draft still say Gemma.",
-            "The MOSS-Image 8-step Turbo LoRA button in Models > Image Models now installs the file itself, like the Edit LoRA button, and saves it as moss_image_sft_8_steps_dmd_lora.safetensors instead of lora.safetensors.",
-            "The Edit LoRA button is now labelled Edit LoRA, and the MOSS-Image folder notes no longer ask you to rename either LoRA file.",
-            "Reference card prompts use the neutral route /vrgdg/music_builder/reference_image_prompt. The old flux_reference_zimage_prompt path still works."
-          ]
-        },
-        {
-          "title": "Fixed",
-          "items": [
-            "Fixed MiniMax H3 2 Pass renders failing at the very last node when nvidia-vfx is not installed. The final resize now falls back from nvidia_rtx_vsr to lanczos, and the console prints the pip command that installs the library.",
-            "Fixed Snap in the agent API and the song pipeline (pipeline_from_song): scope all did nothing and still reported that it had snapped, and all_starts put every boundary back where it was. Boundaries within 0.14 s of a beat now move onto it, scenes with a locked video are skipped, an unknown scope is refused, and the answer reports how many scenes moved.",
-            "Fixed the full-video and first/last-frame pipelines reading image_path from the image result when approving a scene image. The result holds saved_path, and approval only worked by falling back to the newest image in the history."
-          ]
-        },
-        {
-          "title": "Compatibility Notes",
-          "items": [
-            "Restart ComfyUI after updating, then hard-refresh the browser so the revised Video Builder JavaScript is loaded.",
-            "NVIDIA RTX Video Super Resolution needs an NVIDIA RTX GPU and the nvidia-vfx library. Without it the final resize uses lanczos.",
-            "H3 Studio 0.1.28 carries the same changes."
           ]
         }
       ]

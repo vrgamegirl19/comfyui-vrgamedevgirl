@@ -1,6 +1,7 @@
 """Utility graphs: transcription and clear memory."""
 
 import copy
+import json
 import os
 
 from .paths import _bool_payload, _float_payload, _int_payload
@@ -107,6 +108,14 @@ def _patch_timestamped_transcribe_api_prompt(prompt, payload):
     model_name = str(payload.get("model_name", "") or "large-v3").strip()
     if model_name:
         _set_api_input(prompt, extractor_id, "model_name", model_name)
+    timed_words = payload.get("timed_words")
+    if timed_words:
+        # The words are already timed: no vocal separation or Whisper, only silence as long as the song.
+        _set_api_input(prompt, extractor_id, "timed_words_json", json.dumps(timed_words, ensure_ascii=False))
+        prompt[stems_id] = {
+            "class_type": "EmptyAudio",
+            "inputs": {"duration": float(payload.get("duration_seconds") or 0.0), "sample_rate": 8000, "channels": 1},
+        }
     return prompt
 
 

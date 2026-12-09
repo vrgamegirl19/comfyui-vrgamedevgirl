@@ -1145,8 +1145,46 @@ class VRGDG_TimestampedLyricsExtractor(VRGDG_ManualLyricsExtractor_SRT_Advanced)
             },
             "optional": {
                 "unload_after": ("BOOLEAN", {"default": True, "tooltip": "Turn off to keep stable-ts loaded for the next run."}),
+                "timed_words_json": ("STRING", {"multiline": True, "default": "", "tooltip": "Word timings from another transcriber as [{text,start,end}]. stable-ts is not run."}),
             },
         }
+
+    def _segments_from_timed_words(self, timed_words_json, max_scene_seconds=8.0):
+        """Group another transcriber's words into lines at pauses, sentence ends and the longest scene."""
+        words = []
+        for item in json.loads(timed_words_json):
+            text = self._clean_lyric(str(item.get("text", "") or ""))
+            if not text:
+                continue
+            start = float(item.get("start", 0.0) or 0.0)
+            end = max(start, float(item.get("end", start) or start))
+            words.append({"start": round(start, 3), "end": round(end, 3), "text": text})
+        words.sort(key=lambda word: (word["start"], word["end"]))
+
+        groups = []
+        for word in words:
+            group = groups[-1] if groups else None
+            if (
+                group is None
+                or word["start"] - group[-1]["end"] >= 0.7
+                or group[-1]["text"].endswith((".", "?", "!"))
+                or word["end"] - group[0]["start"] > float(max_scene_seconds)
+            ):
+                groups.append([word])
+            else:
+                group.append(word)
+
+        return [
+            {
+                "type": "vocal",
+                "start": group[0]["start"],
+                "end": group[-1]["end"],
+                "duration": round(max(0.0, group[-1]["end"] - group[0]["start"]), 3),
+                "text": self._clean_lyric(" ".join(word["text"] for word in group)),
+                "words": group,
+            }
+            for group in groups
+        ]
 
     def _segment_words(self, seg):
         words = []
@@ -2011,14 +2049,18 @@ class VRGDG_TimestampedLyricsExtractor(VRGDG_ManualLyricsExtractor_SRT_Advanced)
         max_scene_seconds=8.0,
         vocal_tail_padding_seconds=0.6,
         unload_after=True,
+        timed_words_json="",
         **kwargs
     ):
-        try:
-            import stable_whisper
-        except ImportError:
-            raise RuntimeError(
-                "stable-ts is not installed. Install with: pip install -U stable-ts"
-            )
+        timed_words_json = str(timed_words_json or "").strip()
+        stable_whisper = None
+        if not timed_words_json:
+            try:
+                import stable_whisper
+            except ImportError:
+                raise RuntimeError(
+                    "stable-ts is not installed. Install with: pip install -U stable-ts"
+                )
 
         waveform = audio["waveform"]
         sample_rate = int(audio["sample_rate"])
@@ -2033,11 +2075,13 @@ class VRGDG_TimestampedLyricsExtractor(VRGDG_ManualLyricsExtractor_SRT_Advanced)
 
         print(f"[TimestampedLyrics] Processing audio: {total_duration:.2f}s @ {sample_rate}Hz")
         model_key = (str(model_name), device)
-        model = _STABLE_TS_MODELS.pop(model_key, None)
-        if model is None:
-            _STABLE_TS_MODELS.clear()
-            print(f"[TimestampedLyrics] Loading stable-ts model: {model_name} ({device})")
-            model = stable_whisper.load_model(model_name, device=device)
+        model = None
+        if not timed_words_json:
+            model = _STABLE_TS_MODELS.pop(model_key, None)
+            if model is None:
+                _STABLE_TS_MODELS.clear()
+                print(f"[TimestampedLyrics] Loading stable-ts model: {model_name} ({device})")
+                model = stable_whisper.load_model(model_name, device=device)
 
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
             tmp_wav_path = tmp.name
@@ -2055,8 +2099,9 @@ class VRGDG_TimestampedLyricsExtractor(VRGDG_ManualLyricsExtractor_SRT_Advanced)
             ) if reference_units else cleaned_reference_lyrics
 
             result = None
-            mode = "transcribe"
-            use_acoustic_reference_timing = segment_mode == "reference_scene_words"
+            mode = "timed_words" if timed_words_json else "transcribe"
+            # Supplied words are what was heard, so reference lyrics are laid onto them rather than force-aligned.
+            use_acoustic_reference_timing = bool(timed_words_json) or segment_mode == "reference_scene_words"
             if alignable_reference_text and not use_acoustic_reference_timing:
                 print("[TimestampedLyrics] Running stable-ts reference alignment...")
                 try:
@@ -2070,7 +2115,7 @@ class VRGDG_TimestampedLyricsExtractor(VRGDG_ManualLyricsExtractor_SRT_Advanced)
                 except Exception as align_err:
                     print(f"[TimestampedLyrics] Reference alignment failed, falling back to transcription: {align_err}")
 
-            if result is None:
+            if result is None and not timed_words_json:
                 print("[TimestampedLyrics] Running stable-ts acoustic transcription...")
                 result = model.transcribe(
                     tmp_wav_path,
@@ -2081,7 +2126,11 @@ class VRGDG_TimestampedLyricsExtractor(VRGDG_ManualLyricsExtractor_SRT_Advanced)
                 if use_acoustic_reference_timing:
                     mode = "transcribe_reference_words"
 
-            stable_segments = self._segments_from_stable_result(result)
+            stable_segments = (
+                self._segments_from_timed_words(timed_words_json, max_scene_seconds)
+                if timed_words_json
+                else self._segments_from_stable_result(result)
+            )
             if reference_units:
                 prealigned_reference_segments = (
                     self._reference_scene_word_segments(reference_units, stable_segments, total_duration)
@@ -2138,7 +2187,7 @@ class VRGDG_TimestampedLyricsExtractor(VRGDG_ManualLyricsExtractor_SRT_Advanced)
             return (json.dumps(payload, ensure_ascii=False, indent=2),)
 
         finally:
-            if not unload_after:
+            if model is not None and not unload_after:
                 _STABLE_TS_MODELS[model_key] = model
             try:
                 if os.path.exists(tmp_wav_path):

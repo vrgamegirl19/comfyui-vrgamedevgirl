@@ -82,7 +82,7 @@ or its 1-based number.
 | `GET` | `/projects/{pid}/audio/waveform` | Waveform peaks for drawing the audio. `peaks` sets how many. _(query: `peaks`)_ |
 | `GET` | `/projects/{pid}/lyrics` | The project's lyrics text and the lyric text on each scene. |
 | `PUT` | `/projects/{pid}/lyrics` | Set the lyrics (`lyrics_text`) or an SRT (`srt_text`). The text is the reference Line Mapping works from. _(If-Match; body: `lyrics_text`, `srt_text`)_ |
-| `POST` | `/projects/{pid}/lyrics/align` | Time the lyrics against the song with the Stable-ts workflow in ComfyUI and save the timed lines. _(**job**)_ |
+| `POST` | `/projects/{pid}/lyrics/align` | Time the song's words and write them onto the scenes already on the timeline (scene timing, images and videos are not changed), turn on the lyric lane and save the timed lines. Uses ElevenLabs Scribe on the vocals when a key is saved (this spends credits), else local Whisper; `use_elevenlabs: false` forces Whisper and `words` ([{text, start, end}]) supplies timings from elsewhere. Without lyrics the words are transcribed from the song. `replace_all: false` fills only scenes with no lyric, `apply_to_timeline: false` only saves the timing. The result gives `scenes_updated`, `source` and `warnings`. _(**job**)_ |
 
 ### Timeline
 
@@ -92,7 +92,7 @@ or its 1-based number.
 | `POST` | `/projects/{pid}/timeline/calibrate` | Shift all beat markers by `offset_seconds`. _(If-Match; body: `offset_seconds`)_ |
 | `POST` | `/projects/{pid}/timeline/close-gaps` | Remove gaps between scenes by moving later scenes earlier. |
 | `POST` | `/projects/{pid}/timeline/enforce-length` | Merge scenes shorter than `min_scene_seconds` and cut scenes longer than `max_scene_seconds`. `dry_run` shows the plan only. Scenes with rendered video are left alone. _(body: `dry_run`, `max_scene_seconds`, `min_scene_seconds`)_ |
-| `POST` | `/projects/{pid}/timeline/from-lines` | Make the timeline scenes from the lyrics, like Line Mapping: one scene per lyric line, short scenes merged and long ones split to fit `min_scene_seconds` and `max_scene_seconds`. Turns on the lyric lane. _(**job**)_ |
+| `POST` | `/projects/{pid}/timeline/from-lines` | Make the timeline scenes from the lyrics, like Line Mapping: one scene per lyric line, short scenes merged and long ones split to fit `min_scene_seconds` and `max_scene_seconds`. Turns on the lyric lane. Times the words like `lyrics/align` (ElevenLabs when a key is saved, else Whisper; without lyrics it transcribes the song). _(**job**)_ |
 | `GET` | `/projects/{pid}/timeline/notes` | The timed Timeline Notes (the Builder's `+ Timeline Note` markers, saved as `timeline_markers`): `id`, `start` and `end` seconds (`end` is `null` for a point note), `type`, `label`, `note`, and `scene_ids`, the scenes each note overlaps. Story Arc generation uses them as timed story events. |
 | `POST` | `/projects/{pid}/timeline/notes` | Add a timed Timeline Note. `start` (seconds, required), `end` (later than `start`; leave out or `null` for a point note), `type`, `label`, `note`, optional `id`. The open Video Builder shows it. _(If-Match)_ |
 | `DELETE` | `/projects/{pid}/timeline/notes/{nid}` | Delete a timed Timeline Note. _(If-Match)_ |

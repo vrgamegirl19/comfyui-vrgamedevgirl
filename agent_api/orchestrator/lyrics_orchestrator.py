@@ -1,7 +1,8 @@
 """Lyric timing and scenes-from-lines jobs (Apireport Phase 1; the Video Builder's Line Mapping).
 
-* ``lyrics.align`` runs the same ComfyUI timestamp workflow the Builder's Line Mapping dialog queues
-  (Stable-ts on the song, matched to the pasted lyrics) and saves the timed lines.
+* ``lyrics.align`` times the song's words with ElevenLabs Scribe when a key is saved, else with local Stable-ts, runs
+  the Builder's ComfyUI timestamp workflow to match them to the pasted lyrics, saves the timed lines and writes
+  the words onto the scenes already on the timeline.
 * ``timeline.from_lines`` turns those timed lines into timeline scenes, then applies the minimum and
   maximum scene length, like creating scenes in Line Mapping and then merging and cutting them.
 """
@@ -20,9 +21,13 @@ from ...builder.lyric_scenes import (
     clean_timestamped_lyric_text,
     enforce_scene_lengths,
     is_instrumental_lyric_text,
+    lyrics_for_scenes,
     normalize_scene_durations,
     segments_from_timestamped_payload,
 )
+from ...builder import audio_stems
+from ...builder.elevenlabs_scribe import clean_timed_words, transcribe_words
+from ...builder.media import _probe_video_duration_seconds
 from ...core.atomic_write import atomic_write_json
 from ...runner import utility_workflows
 from ...runner.minimax_inputs import _prepare_scene_audio_clip
@@ -30,6 +35,7 @@ from ...minimax import shot_prompt
 from ..errors import JobCancelledError, ValidationError
 from ..jobs.manager import JobManager, get_job_manager
 from ..jobs.models import Job
+from ..llm_runtime import project_elevenlabs_key
 from ..mutations import _BUILDER_SAVE_LOCK, _get_active_session_and_folder, _persist_session
 from ..paths import session_audio_path
 from .comfy_client import extract_text_from_history, get_comfy_client
@@ -164,15 +170,20 @@ def project_reference_lyrics(session: Dict[str, Any], folder: str) -> str:
     return ""
 
 
-def _alignment_request(session: Dict[str, Any], folder: str, params: Dict[str, Any]) -> Dict[str, Any]:
+def _alignment_request(session: Dict[str, Any], folder: str, params: Dict[str, Any],
+                       onto_scenes: bool = False) -> Dict[str, Any]:
     audio_path = str(params.get("audio_path") or "").strip().strip('"') or session_audio_path(session)
     if not audio_path or not os.path.isfile(audio_path):
         raise ValidationError("The project has no audio file to time the lyrics against. Attach audio first.")
     lyrics = str(params.get("reference_lyrics") or "").strip() or project_reference_lyrics(session, folder)
-    mode = str(params.get("segment_mode") or "reference_lines").strip().lower()
+    # Without lyrics the words are transcribed from the song.
+    mode = str(params.get("segment_mode") or ("reference_lines" if lyrics else "whisper_chunks")).strip().lower()
     if mode not in _SEGMENT_MODES:
         raise ValidationError(f"segment_mode must be one of: {', '.join(_SEGMENT_MODES)}.")
-    if mode != "whisper_chunks" and not lyrics:
+    if onto_scenes:
+        # The scenes exist already, so every word needs its heard time (Transcribe Existing Scenes).
+        mode = "reference_scene_words" if lyrics else "whisper_chunks"
+    elif mode != "whisper_chunks" and not lyrics:
         raise ValidationError("Reference lyrics are needed for this segment mode. Set the project lyrics first.")
     return {
         "audio_path": audio_path,
@@ -193,20 +204,92 @@ def _payload_path(folder: str) -> str:
     return os.path.join(folder, "project_context", _PAYLOAD_FILE)
 
 
+def _vocal_stem(folder: str, audio_path: str) -> str:
+    """The song's vocals from ``project_audio/stems``, splitting the song first when they are missing or older."""
+    stems = os.path.join(folder, audio_stems.PROJECT_STEMS_FOLDER)
+    vocals = os.path.join(stems, "vocals.wav")
+    try:
+        with open(os.path.join(stems, "stems.json"), "r", encoding="utf-8") as handle:
+            source = str(json.load(handle).get("source_path") or "")
+    except (OSError, ValueError, AttributeError):
+        source = ""
+    same = source and os.path.normcase(os.path.abspath(source)) == os.path.normcase(os.path.abspath(audio_path))
+    if same and os.path.isfile(vocals) and os.path.getmtime(vocals) >= os.path.getmtime(audio_path):
+        return vocals
+    return audio_stems.separate_project_audio({"project_folder": folder, "audio_path": audio_path})["vocals_path"]
+
+
+async def _timed_words(session: Dict[str, Any], folder: str, params: Dict[str, Any], audio_path: str):
+    """``(words, source, warnings)``. ``words`` is ``None`` when local Whisper must time the song."""
+    if params.get("words") is not None:
+        words = clean_timed_words(params.get("words"))
+        if not words:
+            raise ValidationError("words must be a list of {text, start, end} with times in seconds.")
+        return words, "provided", []
+    key = project_elevenlabs_key(session)
+    if not key or not params.get("use_elevenlabs", True):
+        return None, "whisper", []
+    try:
+        vocals = await asyncio.to_thread(_vocal_stem, folder, audio_path)
+        return await asyncio.to_thread(transcribe_words, key, vocals), "elevenlabs", []
+    except (ValueError, RuntimeError, OSError) as exc:
+        warning = f"ElevenLabs was not used ({str(exc).rstrip('.')}). Timed with local Whisper instead."
+        print(f"[VRGDG API] {warning}")
+        return None, "whisper", [warning]
+
+
+def _put_lyrics_on_scenes(project_id: str, payload: Dict[str, Any], request: Dict[str, Any],
+                          replace_all: bool) -> Dict[str, Any]:
+    """Write the heard words onto the existing scenes and turn the lyric lane on. Timing and media are not touched."""
+    with _BUILDER_SAVE_LOCK:
+        folder, session = _get_active_session_and_folder(project_id)
+        scenes = [s for s in session.get("segments") or [] if isinstance(s, dict)]
+        texts = lyrics_for_scenes(payload, scenes, request["instrumental_text"])
+        updated = 0
+        for scene, text in zip(scenes, texts):
+            old = str(scene.get("lyric_text") or "").strip()
+            if text is None or (not replace_all and old):
+                continue
+            # Only an instrumental lyric sets "no lip sync" by itself. On any other scene someone chose it, so it stays.
+            chosen = bool(scene.get("lyric_no_lip_sync")) and not is_instrumental_lyric_text(old)
+            scene["lyric_text"] = text
+            scene["lyric_no_lip_sync"] = chosen or is_instrumental_lyric_text(text)
+            updated += 1
+        lyrics = request["reference_lyrics"]
+        if lyrics:
+            apply_lyric_sections(scenes, lyrics)
+            mapper = session.get("lyric_mapper") if isinstance(session.get("lyric_mapper"), dict) else {}
+            session["lyric_mapper"] = {"lines": [], **mapper, "source_text": lyrics}
+        session["show_timeline_lyric_notes"] = True
+        saved = _persist_session(folder, session)
+    return {"scenes_updated": updated, "revision": saved.get("revision")}
+
+
 async def align_lyrics(
     project_id: str,
     params: Optional[Dict[str, Any]] = None,
     job: Optional[Job] = None,
     manager: Optional[JobManager] = None,
 ) -> Dict[str, Any]:
-    """Time the lyrics against the song with the ComfyUI timestamp workflow and save the result."""
+    """Time the lyrics against the song, save the result and write the words onto the existing scenes."""
     params = dict(params or {})
     folder, session = _get_active_session_and_folder(project_id)
-    request = _alignment_request(session, folder, params)
+    onto_scenes = bool(params.get("apply_to_timeline", True)) and any(
+        isinstance(s, dict) for s in session.get("segments") or [])
+    request = _alignment_request(session, folder, params, onto_scenes)
+
+    if manager and job:
+        manager.update_progress(job.id, 2.0, "transcribing", message="Hearing the words...")
+    words, source, warnings = await _timed_words(session, folder, params, request["audio_path"])
+    workflow_request = dict(request)
+    if words:
+        duration = await asyncio.to_thread(_probe_video_duration_seconds, request["audio_path"])
+        workflow_request["timed_words"] = words
+        workflow_request["duration_seconds"] = max(duration, words[-1]["end"])
 
     if manager and job:
         manager.update_progress(job.id, 5.0, "building_workflow", message="Building the timestamp workflow...")
-    graph = await asyncio.to_thread(utility_workflows._build_timestamped_transcribe_api_prompt, request)
+    graph = await asyncio.to_thread(utility_workflows._build_timestamped_transcribe_api_prompt, workflow_request)
     client = get_comfy_client()
     queued = await asyncio.to_thread(client.queue_prompt, graph["prompt"])
     prompt_id = queued["prompt_id"]
@@ -223,7 +306,14 @@ async def align_lyrics(
     path = _payload_path(folder)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     await asyncio.to_thread(atomic_write_json, path, payload)
+    applied = {"scenes_updated": 0}
+    if onto_scenes:
+        applied = await asyncio.to_thread(
+            _put_lyrics_on_scenes, project_id, payload, request, bool(params.get("replace_all", True)))
     return {
+        **applied,
+        "source": source,
+        "warnings": warnings,
         "payload_path": path,
         "lines": len(payload.get("segments") or []),
         "duration": payload.get("duration"),
@@ -285,13 +375,15 @@ async def create_timeline_from_lines(
 
     request = _alignment_request(session, folder, params)
     saved_path = _payload_path(folder)
+    source, warnings = "saved", []
     if params.get("use_saved_alignment") and os.path.isfile(saved_path):
         with open(saved_path, "r", encoding="utf-8") as handle:
             payload = json.load(handle)
         if manager and job:
             manager.update_progress(job.id, 50.0, "using_saved_alignment", message="Using the saved lyric timing...")
     else:
-        aligned = await align_lyrics(project_id, params, job=job, manager=manager)
+        aligned = await align_lyrics(project_id, {**params, "apply_to_timeline": False}, job=job, manager=manager)
+        source, warnings = aligned["source"], aligned["warnings"]
         with open(aligned["payload_path"], "r", encoding="utf-8") as handle:
             payload = json.load(handle)
 
@@ -320,6 +412,8 @@ async def create_timeline_from_lines(
         "longest_seconds": max(lengths),
         "segment_mode": request["segment_mode"],
         "preserved_reference_units": request["segment_mode"] in REFERENCE_UNIT_MODES and not params.get("enforce_lengths", True),
+        "source": source,
+        "warnings": warnings,
         "revision": saved.get("revision"),
     }
 

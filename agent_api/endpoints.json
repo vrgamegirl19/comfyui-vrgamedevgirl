@@ -618,7 +618,7 @@
     },
     {
       "body_keys": [],
-      "description": "Time the lyrics against the song with the Stable-ts workflow in ComfyUI and save the timed lines.",
+      "description": "Time the song's words and write them onto the scenes already on the timeline (scene timing, images and videos are not changed), turn on the lyric lane and save the timed lines. Uses ElevenLabs Scribe on the vocals when a key is saved (this spends credits), else local Whisper; `use_elevenlabs: false` forces Whisper and `words` ([{text, start, end}]) supplies timings from elsewhere. Without lyrics the words are transcribed from the song. `replace_all: false` fills only scenes with no lyric, `apply_to_timeline: false` only saves the timing. The result gives `scenes_updated`, `source` and `warnings`.",
       "if_match": false,
       "job": true,
       "method": "POST",
@@ -1467,7 +1467,7 @@
     },
     {
       "body_keys": [],
-      "description": "Make the timeline scenes from the lyrics, like Line Mapping: one scene per lyric line, short scenes merged and long ones split to fit `min_scene_seconds` and `max_scene_seconds`. Turns on the lyric lane.",
+      "description": "Make the timeline scenes from the lyrics, like Line Mapping: one scene per lyric line, short scenes merged and long ones split to fit `min_scene_seconds` and `max_scene_seconds`. Turns on the lyric lane. Times the words like `lyrics/align` (ElevenLabs when a key is saved, else Whisper; without lyrics it transcribes the song).",
       "if_match": false,
       "job": true,
       "method": "POST",
