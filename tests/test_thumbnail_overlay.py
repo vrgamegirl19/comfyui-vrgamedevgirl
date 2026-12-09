@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT.parent) not in sys.path:
@@ -44,6 +44,39 @@ def color_count(image: Image.Image, box: dict, color, tolerance=40) -> int:
     """How many pixels inside the title box are close to ``color``."""
     crop = pixels(image)[box["y"]: box["y"] + box["height"], box["x"]: box["x"] + box["width"]].astype(int)
     return int((np.abs(crop - np.array(color)).max(axis=2) <= tolerance).sum())
+
+
+@unittest.skipIf(overlay._khatt_text is None, "khatt is not installed")
+class ArabicTitleTests(unittest.TestCase):
+    TITLE = "\u0623\u063a\u0646\u064a\u0629 \u0627\u0644\u0635\u064a\u0641"  # Summer song
+
+    def spy(self, calls):
+        real = overlay._khatt_text
+
+        def draw_line(draw, xy, text, **kwargs):
+            calls.append(text)
+            return real(draw, xy, text, **kwargs)
+
+        return patch.object(overlay, "_khatt_text", draw_line)
+
+    def test_an_arabic_title_is_drawn_as_whole_lines_in_its_color(self):
+        calls = []
+        with self.spy(calls):
+            result, info = overlay.render_overlay(busy_left_frame(), self.TITLE, "yellow", "auto", 0)
+        self.assertEqual(set(calls), {self.TITLE})
+        self.assertGreater(color_count(result, info["title_box"], overlay.OVERLAY_COLORS["yellow"]["fill"]), 200)
+
+    def test_a_latin_title_is_still_drawn_one_character_at_a_time(self):
+        calls = []
+        with self.spy(calls):
+            overlay.render_overlay(busy_left_frame(), "SUMMER SONG", "yellow", "auto", 0)
+        self.assertEqual(calls, [])
+
+    def test_an_arabic_line_is_as_wide_as_khatt_draws_it(self):
+        layout = overlay._TitleLayout([self.TITLE], 80)
+        self.assertEqual(layout.arabic, [True])
+        measure = ImageDraw.Draw(Image.new("L", (1, 1)))
+        self.assertEqual(layout.line_widths[0], overlay._khatt_length(measure, self.TITLE, font=layout.arabic_font))
 
 
 class StrengthTests(unittest.TestCase):
