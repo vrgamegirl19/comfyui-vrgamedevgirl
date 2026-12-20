@@ -15,6 +15,16 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
+try:
+    # Arabic titles: drawing one character at a time leaves Arabic letters unjoined, and Impact has none of them. khatt
+    # draws a whole line joined and right to left whatever Pillow was built with, in its bundled Lalezar (a bold display
+    # face with the Arabic letters).
+    from khatt import font_path as _khatt_font_path
+    from khatt.pillow import text as _khatt_text
+    from khatt.pillow import textlength as _khatt_length
+except ImportError:  # without khatt, every title is drawn as before
+    _khatt_font_path = _khatt_text = _khatt_length = None
+
 OVERLAY_DEFAULT_STRENGTH = 60
 OVERLAY_POSITIONS = ("auto", "top", "bottom", "left", "right")
 # The look of the title: its fill, the outline around it and the glow behind it.
@@ -39,6 +49,7 @@ _COOL = np.array([0.95, 1.0, 1.08], dtype=np.float32)
 _STRENGTH_UNIT = 0.6
 _MAX_TITLE_CHARACTERS = 80
 _MAX_LINES = 3
+_ARABIC_BLOCKS = ((0x0600, 0x06FF), (0x0750, 0x077F), (0x0870, 0x08FF), (0xFB50, 0xFDFF), (0xFE70, 0xFEFF))
 
 
 def overlay_strength(value: Any) -> int:
@@ -91,6 +102,13 @@ def _font(size: int) -> Tuple[ImageFont.FreeTypeFont, str]:
     return ImageFont.load_default(size), "default"
 
 
+def _is_arabic(line: str) -> bool:
+    """Whether ``line`` has Arabic in it and khatt is there to draw it as a whole line."""
+    if _khatt_text is None:
+        return False
+    return any(low <= ord(character) <= high for character in line for low, high in _ARABIC_BLOCKS)
+
+
 def _split_lines(words: List[str], count: int) -> List[str]:
     """``words`` in ``count`` lines whose longest line is as short as it can be."""
     if count <= 1 or len(words) < count:
@@ -128,8 +146,16 @@ class _TitleLayout:
         self.cap_height = -top
         self.line_step = self.cap_height * 1.2 + self.stroke
         self.lines = lines
+        # A line with Arabic is drawn whole, in Lalezar, by khatt (see _draw_title); every other line one character at a time.
+        self.arabic = [_is_arabic(line) for line in lines]
+        self.arabic_font = ImageFont.truetype(str(_khatt_font_path("lalezar")), size) if any(self.arabic) else None
         self.advances = [[self.font.getlength(character) + self.tracking for character in line] for line in lines]
         self.line_widths = [sum(advances) - self.tracking for advances in self.advances]
+        if self.arabic_font is not None:
+            measure = ImageDraw.Draw(Image.new("L", (1, 1)))
+            for index, line in enumerate(lines):
+                if self.arabic[index]:
+                    self.line_widths[index] = _khatt_length(measure, line, font=self.arabic_font)
         self.width = int(math.ceil(max(self.line_widths))) + 2 * self.stroke
         self.height = int(math.ceil(self.cap_height + (len(lines) - 1) * self.line_step + size * 0.08)) + 2 * self.stroke
 
@@ -200,6 +226,9 @@ def _draw_title(canvas: Image.Image, layout: _TitleLayout, origin: Tuple[int, in
         for index, line in enumerate(layout.lines):
             x = pad + layout.stroke + (layout.width - 2 * layout.stroke - layout.line_widths[index]) / 2
             baseline = pad + layout.stroke + layout.cap_height + index * layout.line_step
+            if layout.arabic[index]:
+                _khatt_text(draw, (x, baseline), line, font=layout.arabic_font, fill=255, anchor="ls", stroke_width=stroke, stroke_fill=255)
+                continue
             for character, advance in zip(line, layout.advances[index]):
                 draw.text((x, baseline), character, font=layout.font, fill=255, anchor="ls", stroke_width=stroke, stroke_fill=255)
                 x += advance

@@ -10,3 +10,4 @@ Cython
 scikit-build-core
 llama-cpp-python
 certifi>=2026.6.17
+khatt>=0.18.1
