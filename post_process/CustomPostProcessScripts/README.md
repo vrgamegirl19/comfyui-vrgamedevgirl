@@ -34,3 +34,20 @@ python mtv_film_fx.py "scene 01.mp4" "scene 02.mp4" --audio "master.wav" -o "gra
 ```
 
 This resets the base-grade grain at every scene boundary and runs the MTV pass continuously over the stitched film. For frame-accurate trimming, add `--scene-times timeline.json` with a `scenes` array containing one `start` and `end` time in seconds per input. If your input already has the base grade baked in, add `--mtv-only`.
+
+## CapCutStyle90sFX
+
+[CapCutStyle90sFX.py](CapCutStyle90sFX.py) applies the settings saved in the Film FX Tuner, in this order.
+
+| Effect | Strength | Speed |
+| --- | ---: | ---: |
+| Retro Film | 74% | Static |
+| Noise Leak | 29% | 1× |
+| Heat Bleed | 12% | 1× |
+
+Use an SDR video. The script creates a new MP4, retains the source resolution and frame rate for standard constant-frame-rate clips, and copies MP4-compatible audio. It runs on the CPU with Python, NumPy, OpenCV, and FFmpeg. Install FFmpeg with libx264 so `ffmpeg` and `ffprobe` are on your PATH. [FFmpeg downloads](https://ffmpeg.org/download.html)
+
+```sh
+python -m pip install numpy opencv-python-headless
+python CapCutStyle90sFX.py "my video.mp4" -o "my video - 90s FX.mp4"
+```
