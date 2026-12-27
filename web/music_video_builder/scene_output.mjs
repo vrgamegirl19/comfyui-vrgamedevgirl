@@ -348,7 +348,10 @@ export function createSceneOutput({
   }
 
   function imageModeDisplayLabel(mode = state.imageModelMode || "zimage", compact = false) {
-    if (mode === "flux_klein") return compact ? "Flux/Klein" : "Flux/Klein";
+    const segment = activeSegment();
+    const settings = segment?.use_scene_flux_klein_settings ? segment.flux_klein_settings : state.fluxKleinSettings;
+    if (mode === "minimax_h3_image" || (mode === "flux_klein" && settings?.image_edit_model === "minimax_h3_image")) return "H3 Image";
+    if (mode === "flux_klein") return "Flux/Klein";
     if (mode === "nano_banana") return compact ? "Nano B" : "NanoBanana";
     if (mode === "ernie_image") return compact ? "Ernie" : "Ernie Image";
     if (mode === "krea2_2pass") return compact ? "Krea 2" : "Krea 2";
@@ -553,7 +556,10 @@ export function createSceneOutput({
   function wizardStoryboardState(scenes, options = {}) {
     const defaults = normalizeBuilderStoryboardDefaults(state.builderStoryboardDefaults);
     const videoMode = options.videoMode || currentVideoMode();
-    const imageMode = options.imageMode || state.imageModelMode || "zimage";
+    const requestedImageMode = options.imageMode || state.imageModelMode || "zimage";
+    const segment = scenes.length === 1 ? state.segments.find(item => item.id === scenes[0].id) : null;
+    const settings = segment?.use_scene_flux_klein_settings ? segment.flux_klein_settings : state.fluxKleinSettings;
+    const imageMode = requestedImageMode === "flux_klein" && settings?.image_edit_model === "minimax_h3_image" ? "minimax_h3_image" : requestedImageMode;
     const promptMode = options.promptMode || "image";
     return {
       projectFolder: activeProjectFolderForSave(),

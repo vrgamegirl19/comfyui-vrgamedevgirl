@@ -845,7 +845,11 @@ def _run_llm_api_vision(payload, instruction_text, pil_images):
     if not images:
         raise ValueError("LLM API vision needs at least one image reference.")
     runner = VRGDG_LLM_Multi()
-    image_tensors = [runner._pil_to_tensor(image.convert("RGB")) for image in images[:4]]
+    if payload.get("image_edit_model") != "minimax_h3_image":
+        images = images[:4]
+    elif len(images) > 8:
+        raise ValueError("H3 Image accepts up to eight reference images.")
+    image_tensors = [runner._pil_to_tensor(image.convert("RGB")) for image in images]
     kwargs = {
         "api_key": api_key,
         "provider": provider,
@@ -1099,7 +1103,16 @@ def _repair_builder_gemma_prompt(payload, text, label):
     broken = original[:5000]
     label_text = str(label or "").strip()
     video_repair = label_text.lower() in {"i2v", "t2v"}
-    if video_repair:
+    h3_image_repair = label_text.lower() == "h3 image"
+    if h3_image_repair:
+        instruction = (
+            "Repair this MiniMax H3 Image prompt without changing the requested scene or reference relationships. "
+            "Remove repetitions and unfilled placeholders. Return the complete prompt using exactly four sections: "
+            "subject_definitions:, summary:, retention_analysis:, detailed_description:. "
+            "Preserve <Subject N> and <Picture N> labels. Do not convert it to one paragraph.\n\n"
+            f"User notes:\n{str(payload.get('user_notes') or '').strip()}\n\nBroken prompt:\n{broken}"
+        )
+    elif video_repair:
         concept_prompt = str(repair_payload.get("t2i_prompt") or "").strip()[:3000]
         motion_notes = str(repair_payload.get("user_notes") or "").strip()[:2000]
         instruction = (
@@ -1137,10 +1150,11 @@ def _repair_builder_gemma_prompt(payload, text, label):
             instruction,
             temperature=0.25,
             top_p=0.85,
-            max_new_tokens=350,
+            max_new_tokens=1600 if h3_image_repair else 350,
             label=f"{label_text} repair Gemma",
+            preserve_paragraphs=h3_image_repair,
         )
-        repaired = _clean_visual_gemma_text(repaired)
+        repaired = _clean_visual_gemma_text(repaired, preserve_paragraphs=h3_image_repair)
         if repaired and not _looks_like_gemma_repeat_failure(repaired) and not _looks_like_unfilled_prompt_template(repaired):
             return repaired
     except Exception:

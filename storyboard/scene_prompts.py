@@ -379,10 +379,16 @@ def _build_storyboard_image_prompt(payload):
     scene_bundle = {**scene_bundle, "scenes": fresh_prompt_scene_context(scenes)}
     instruction_text = _STORYBOARD_T2I_GEMMA_INSTRUCTIONS
     instruction_key = str(payload.get("builder_instruction_key") or payload.get("instruction_key") or "").strip()
+    use_h3_image = (instruction_key == "minimax_h3_image_t2i"
+                    or payload.get("image_edit_model") == "minimax_h3_image"
+                    or scene_bundle.get("image_model_mode") == "minimax_h3_image")
+    if use_h3_image:
+        instruction_key = "minimax_h3_image_t2i"
     if instruction_key:
-        from ..llm.builder_instructions import _effective_builder_instruction
+        from ..llm.builder_instructions import _effective_builder_instruction, _MINIMAX_H3_IMAGE_INSTRUCTIONS
 
-        instruction_text = _effective_builder_instruction(payload, instruction_key, _STANDARD_IMAGE_T2I_INSTRUCTIONS)
+        instruction_text = _effective_builder_instruction(payload, instruction_key,
+            _MINIMAX_H3_IMAGE_INSTRUCTIONS if use_h3_image else _STANDARD_IMAGE_T2I_INSTRUCTIONS)
     selected_scene = _selected_storyboard_scene(scene_bundle)
     instruction_text += "\n\n" + _STORYBOARD_SCENE_CARD_CONTEXT_INSTRUCTIONS
     image_world_style = str(payload.get("image_world_style") or "natural").strip().lower()
@@ -415,7 +421,7 @@ def _build_storyboard_image_prompt(payload):
     )
     prompt = extract_prompt_text_from_gemma_output(prompt, scene_bundle.get("selected_scene_number"))
     prompt = _clean_scene_text(_fix_single_subject_prompt_pronouns(prompt, scene_bundle), 12000)
-    if _storyboard_image_mode_uses_reference_opening(scene_bundle):
+    if not use_h3_image and _storyboard_image_mode_uses_reference_opening(scene_bundle):
         prompt = _ensure_storyboard_reference_opening(prompt, selected_scene)
     if not prompt:
         raise ValueError("Gemma returned an empty Storyboard image prompt.")

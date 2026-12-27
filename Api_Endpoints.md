@@ -26,7 +26,7 @@ never load or switch models. They answer `503 LLM_UNAVAILABLE` when nothing is l
 or its 1-based number.
 
 
-**Total:** 165 endpoints.
+**Total:** 166 endpoints.
 
 ## Service and discovery
 
@@ -61,7 +61,7 @@ or its 1-based number.
 | `GET` | `/projects/{pid}/elevenlabs/voices` | Speaking mode only: list one page of account voices using the saved project key. Returns voice_id, name, category, public HTTPS preview_url, has_more and next_page_token. Pass next_page_token for another page. Does not generate speech. _(query: `next_page_token`)_ |
 | `POST` | `/projects/{pid}/export` | Build a zip of the project for backup or sharing. |
 | `GET` | `/projects/{pid}/settings` | Effective settings in every group, including all MiniMax H3 options. |
-| `PATCH` | `/projects/{pid}/settings` | Change settings by group, for example `{"minimax_h3": {"render_pass": "two_pass"}}` or the attention options `{"minimax_h3": {"two_pass_use_block_sparse_attention": false, "sage_attention": "auto", "use_memory_efficient_sage_attention": true}}`. Honors If-Match (409 on a stale revision); an invalid value returns 400 SETTINGS_INVALID. Saved under the same keys the Video Builder uses. The project group accepts `use_structured_outputs` and `omit_lyrics_from_video_prompts` (both default false); lyric omission applies to singing with supplied audio only. _(If-Match)_ |
+| `PATCH` | `/projects/{pid}/settings` | Change grouped settings with If-Match revision checking. minimax_h3_image accepts H3 Image model, sampling, delivery resize, seed and LoRA settings. This activates H3 Image in the Builder while preserving the previous Flux preset. GET settings and GET modes expose the H3 defaults. Existing video/image/LLM groups retain their behavior. _(If-Match)_ |
 | `POST` | `/projects/{pid}/settings/preflight` | Check the saved settings against the chosen video and image modes and report problems before rendering. |
 | `GET` | `/projects/{pid}/speaking-audio/defaults` | Speaking mode only: read project defaults for `silence_before`, `silence_after` (seconds, initially 0) and `fit_duration` (initially true). |
 | `PATCH` | `/projects/{pid}/speaking-audio/defaults` | Speaking mode only: patch `settings` (`silence_before`, `silence_after`: 0–60 seconds; `fit_duration`: boolean). Reposition scene-owned dialogue and resize/ripple scenes inheriting defaults. Independent music/effect tracks stay fixed. Source files and scene numbering are preserved. Supports If-Match; frozen timelines and running scene renders reject edits. _(If-Match; body: `settings`)_ |
@@ -155,7 +155,7 @@ or its 1-based number.
 | `GET` | `/projects/{pid}/scenes/{sid}/prompts/context` | The context brief an outside agent needs to write a prompt itself: cast, cut plan and character budget (`kind`). A scene continued with `latent_continuation_masked` also gets a `continuation` block: `hold_seconds`, the scene's `direction` and the `rules` for writing it as the next moment of the previous scene's take. _(query: `kind`)_ |
 | `POST` | `/projects/{pid}/scenes/{sid}/prompts/edit` | Rewrite an existing scene prompt following an instruction. _(**job**)_ |
 | `POST` | `/projects/{pid}/scenes/{sid}/prompts/enhance` | Improve an existing scene prompt with the LLM. _(**job**)_ |
-| `POST` | `/projects/{pid}/scenes/{sid}/prompts/image` | Write one scene's image prompt with the LLM, from the scene's notes, lyric and references (`user_notes` overrides them). _(**job**)_ |
+| `POST` | `/projects/{pid}/scenes/{sid}/prompts/image` | Write a scene image prompt with the saved LLM. mode minimax_h3_image uses H3 four-section instructions and up to eight ordered references; no references uses text-only generation. Global and scene H3 selections and instruction overrides are respected. user_notes and image_ingredients override saved inputs. _(**job**)_ |
 | `POST` | `/projects/{pid}/scenes/{sid}/prompts/minimax/assemble` | Build a MiniMax prompt from shot descriptions you provide (`shots`, `mode`). `save` stores it. A reference-to-video prompt gets the same subject definitions and soundscape as `minimax-prompts`. _(If-Match; body: `mode`, `save`, `shots`)_ |
 | `POST` | `/projects/{pid}/scenes/{sid}/prompts/minimax/validate` | Check a MiniMax prompt against the length and format rules. _(body: `mode`, `prompt`)_ |
 | `POST` | `/projects/{pid}/scenes/{sid}/prompts/video` | Write one scene's video prompt with the LLM (`mode`), from its image prompt, motion notes and references. _(**job**)_ |
@@ -166,13 +166,14 @@ or its 1-based number.
 
 | Method | Path | What it does |
 |---|---|---|
-| `POST` | `/projects/{pid}/references/{kind}/{rid}/image/generate` | Generate and save a subject or location reference-card image with Krea 2 only (two passes), as a GPU job. kind is subjects or locations; rid is the saved card ID. prompt defaults to its description. Optional settings overrides reference_krea2_settings for this run: krea_unet_name, krea_clip_name, krea_vae_name, first_pass_width/height, width/height (final), seed and seed_mode; old Z-image settings are ignored. Existing image files are preserved. Poll the returned job_id. Invalid cards, modes or settings shapes return 400 before a job is submitted. _(**job**)_ |
-| `POST` | `/projects/{project_id}/images/generate` | Generate images for many scenes. Krea 2 modes use Krea-only generation and refinement; the krea2 alias uses reference_krea2_settings. _(**job**)_ |
+| `POST` | `/projects/{pid}/references/{kind}/images/generate` | Generate reference images sequentially as one tracked GPU job. Supports minimax_h3_image and Krea modes with the same settings and generate_prompt option as single-card generation. ref_ids restricts the batch; only_missing defaults true. All selected cards are validated before queueing. Stops on cancellation/failure and preserves completed outputs. _(**job**)_ |
+| `POST` | `/projects/{pid}/references/{kind}/{rid}/image/generate` | Generate and save a subject or location reference image as a GPU job. mode minimax_h3_image uses H3 Image at 5472x3072 by default, resized to output_width/output_height (1920x1080 defaults); krea2 and krea2_2pass retain Krea generation/refinement. kind is subjects or locations, rid is a saved card ID. prompt defaults to the card description; generate_prompt true first asks the saved LLM to write the selected model reference prompt. H3 settings overrides include unet_name, clip_name, vae_name, seed/seed_mode, use_loras, lora_count and loras [{name,strength}]. image_ingredients accepts ordered path/data references for editing. Existing image files are preserved. Poll job_id. Invalid cards, modes or settings shapes fail before a job is submitted. _(**job**)_ |
+| `POST` | `/projects/{project_id}/images/generate` | Generate scene images sequentially with the same mode/settings as scene image generation, including minimax_h3_image, ordered references and LoRAs. scene_ids restricts targets; run_mode controls missing versus regenerated images. Honors cancellation and preserves completed outputs. _(**job**)_ |
 | `DELETE` | `/projects/{project_id}/scenes/{scene_id}/image` | Remove the scene's image. |
 | `PUT` | `/projects/{project_id}/scenes/{scene_id}/image` | Set the scene image from a file (`source_path`) or upload (`image_data`). _(body: `image_data`, `source_path`)_ |
 | `POST` | `/projects/{project_id}/scenes/{scene_id}/image/approve` | Approve one generated image as the scene's image (`image_path`). _(body: `image_path`)_ |
 | `POST` | `/projects/{project_id}/scenes/{scene_id}/image/from-video-frame` | Take the scene image from a frame of a video (`source_video_path`). _(body: `source_video_path`)_ |
-| `POST` | `/projects/{project_id}/scenes/{scene_id}/image/generate` | Generate a scene image with ComfyUI. mode krea2 now uses the Reference Builder Krea 2 two-pass settings and no Z-image; krea2_2pass uses saved scene Krea settings. For reference-card images use POST /projects/{pid}/references/{kind}/{rid}/image/generate. _(**job**)_ |
+| `POST` | `/projects/{project_id}/scenes/{scene_id}/image/generate` | Generate a scene image with ComfyUI. mode minimax_h3_image uses saved H3 settings and ordered mapped character/location images plus enabled global and scene ingredients. Explicit image_ingredients (up to eight) replaces that list; [] creates from text. H3 defaults to 16 MP with output_width/output_height controlling delivery resize. Select LoRAs with use_loras, lora_count and loras [{name,strength}]; model/seed/sampling overrides are supported. Krea modes retain existing behavior. The mode defaults to the project selection. Returns a tracked GPU job. _(**job**)_ |
 | `POST` | `/projects/{project_id}/scenes/{scene_id}/image/revert` | Step through the scene's image history (`index` or `delta`). _(body: `delta`, `index`)_ |
 
 ### Video, stitch and finals

@@ -125,7 +125,7 @@ export function wireReferenceControls({
     }
     syncFluxKleinPanel();
     renderList();
-    toast(segment.use_scene_flux_klein_settings ? "This scene now has custom Flux/Klein settings." : "This scene is using global Flux/Klein settings again.");
+    toast(segment.use_scene_flux_klein_settings ? "This scene now has custom image edit settings." : "This scene is using global image edit settings again.");
   });
   useSceneNBImageSettings.input.addEventListener("change", () => {
     const segment = activeSegment();
@@ -374,10 +374,14 @@ export function wirePanelButtons({
   sendT2IPromptToEnhanceButton.onclick = () => sendPromptToEnhance("T2I", t2iPrompt.value);
   ernieSendT2IPromptToEnhanceButton.onclick = () => sendPromptToEnhance("T2I", ernieT2IPrompt.value);
   krea2TwoPassSendT2IPromptToEnhanceButton.onclick = () => sendPromptToEnhance("T2I", krea2TwoPassT2IPrompt.value);
-  sendFluxPromptToEnhanceButton.onclick = () => sendPromptToEnhance("Flux/Klein", fluxPrompt.value);
+  sendFluxPromptToEnhanceButton.onclick = () => sendPromptToEnhance("Image edit", fluxPrompt.value);
   zEnhanceGemmaButton.onclick = generateEnhancePromptWithGemma;
   createFluxPromptButton.onclick = createFluxKleinPromptWithGemma;
-  editFluxKleinT2IInstructionsButton.onclick = () => openBuilderInstructionEditor("flux_klein_t2i");
+  editFluxKleinT2IInstructionsButton.onclick = () => {
+    const segment = state.segments.find((item) => item.id === state.activeId);
+    const settings = segment?.use_scene_flux_klein_settings ? segment.flux_klein_settings : state.fluxKleinSettings;
+    openBuilderInstructionEditor(settings?.image_edit_model === "minimax_h3_image" ? "minimax_h3_image_t2i" : "flux_klein_t2i");
+  };
   createNBPromptButton.onclick = createNBPromptWithGemma;
   editNanoBT2IInstructionsButton.onclick = () => openBuilderInstructionEditor("nano_b_t2i");
   flowGptCreatePromptButton.onclick = createFlowGptPromptWithGemma;
@@ -533,7 +537,7 @@ export function wirePanelButtons({
     state.fluxGlobalImageIngredients = [];
     renderFluxGlobalIngredientList();
     render();
-    toast("Global Flux/Klein image ingredients cleared.");
+    toast("Global image ingredients cleared.");
   };
   nbGlobalIngredientClearButton.onclick = () => {
     pushHistory();
@@ -562,7 +566,7 @@ export function wirePanelButtons({
     renderFluxIngredientList(segment);
     renderNBIngredientList(segment);
     render();
-    toast("Flux/Klein image ingredients cleared for this scene.");
+    toast("Image ingredients cleared for this scene.");
   };
   enableFluxIngredientDrop(fluxGlobalIngredientDrop, { global: true });
   enableFluxIngredientDrop(nbGlobalIngredientDrop, { global: true });

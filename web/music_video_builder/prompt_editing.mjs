@@ -789,6 +789,11 @@ export function createPromptEditing({
         ...textGemmaRunnerPayload(),
         ...imagePromptEditModelPayload(imageMode, useReferenceImage),
         current_prompt: currentPrompt,
+        image_edit_model: imageMode === "flux_klein"
+          ? (segment.use_scene_flux_klein_settings ? segment.flux_klein_settings : state.fluxKleinSettings)?.image_edit_model || "flux_klein"
+          : imageMode,
+        project_folder: activeProjectFolderForSave(),
+        scene_id: segment.id || "",
         edit_request: editRequest,
         mode_label: modeLabel,
         prompt_mode: imageMode,

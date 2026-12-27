@@ -18,6 +18,8 @@ export function fluxKleinLoraPayload(settings = {}) {
   const count = Math.max(0, Math.min(4, Number(settings.lora_count || 0)));
   const useLoras = Boolean(settings.use_loras && count > 0);
   const payload = {
+    image_edit_model: settings.image_edit_model || "flux_klein",
+    ...Object.fromEntries(["steps", "cfg", "sampler_name", "scheduler", "denoise", "output_width", "output_height"].filter((key) => settings[key] != null).map((key) => [key, settings[key]])),
     use_custom_loras: useLoras,
     lora_count: useLoras ? count : 0,
   };
@@ -450,25 +452,25 @@ export function createImageGeneration({
     try {
       createFluxPromptButton.disabled = true;
       bindLlmText(createFluxPromptButton, "textContent", "Gemma...");
-      progress = createProgressWindow("Creating Flux/Klein prompt");
-      progress.set("Autosaving session/SRT before Gemma Flux/Klein...", 8);
-      await autoSaveSessionQuiet("Gemma Flux/Klein prompt");
-      const data = await generateFluxKleinPromptForSegment(segment, progress, 25, "Gemma Flux/Klein", { unloadAfter: true });
-      progress.set("Flux/Klein prompt ready.", 100);
-      await autoSaveSessionQuiet("Gemma Flux/Klein prompt complete");
+      progress = createProgressWindow("Creating image prompt");
+      progress.set("Autosaving session/SRT before Gemma image...", 8);
+      await autoSaveSessionQuiet("Gemma image prompt");
+      const data = await generateFluxKleinPromptForSegment(segment, progress, 25, "Gemma image", { unloadAfter: true });
+      progress.set("Image prompt ready.", 100);
+      await autoSaveSessionQuiet("Gemma image prompt complete");
       progress.close(900);
       render();
-      toast("Gemma created the Flux/Klein prompt.");
+      toast("Gemma created the image prompt.");
     } catch (error) {
       progress?.set(`Error:\n${String(error?.message || error)}`, 100);
       toast(String(error?.message || error), true);
     } finally {
       createFluxPromptButton.disabled = false;
-      bindLlmText(createFluxPromptButton, "textContent", "Gemma Flux Prompt");
+      bindLlmText(createFluxPromptButton, "textContent", "Create Image Prompt");
     }
   }
 
-  async function generateFluxKleinPromptForSegment(segment, progress = null, percent = 25, label = "Flux/Klein Gemma", options = {}) {
+  async function generateFluxKleinPromptForSegment(segment, progress = null, percent = 25, label = "Image edit Gemma", options = {}) {
     state.activeId = segment.id;
     syncInspector();
     render();
@@ -486,7 +488,8 @@ export function createImageGeneration({
       project_folder: activeProjectFolderForSave(),
       scene_id: segment.id || "",
       lyric_text: sceneLyricTextForPromptValidation(segment),
-      builder_instruction_key: "flux_klein_t2i",
+      builder_instruction_key: settings.image_edit_model === "minimax_h3_image" ? "minimax_h3_image_t2i" : "flux_klein_t2i",
+      image_edit_model: settings.image_edit_model || "flux_klein",
       image_ingredients: settings.image_ingredients || [],
       reference_context: settings.reference_context || {},
       repair_model_file: t2iTextGemmaModelSelect.value,
@@ -503,15 +506,15 @@ export function createImageGeneration({
     return data;
   }
 
-  async function createFluxKleinImageForSegment(segment, progress = null, percentBase = 45, percentSpan = 35, label = "Flux/Klein") {
+  async function createFluxKleinImageForSegment(segment, progress = null, percentBase = 45, percentSpan = 35, label = "Image edit") {
     state.activeId = segment.id;
     syncInspector();
     render();
     let settings = fluxKleinSettingsForSegment(segment);
     ({ settings } = applyImageContinuityToPromptSettings(segment, settings, ""));
     const prompt = ensureSegmentT2IPromptHasTrigger(segment, "flux_klein", settings.prompt || "");
-    if (!prompt) throw new Error(`${sceneDisplayName(segment, segmentIndexInfo(segment).index)}: Flux/Klein prompt is missing.`);
-    progress?.set(`${label}: building hidden Flux/Klein workflow...`, percentBase + percentSpan * 0.25);
+    if (!prompt) throw new Error(`${sceneDisplayName(segment, segmentIndexInfo(segment).index)}: Image prompt is missing.`);
+    progress?.set(`${label}: building image workflow...`, percentBase + percentSpan * 0.25);
     const built = await postJson("/vrgdg/workflow_runner/build_flux_klein_prompt", {
       prompt,
       image_ingredients: settings.image_ingredients || [],
@@ -520,13 +523,13 @@ export function createImageGeneration({
       vae_name: settings.vae_name || "",
       width: settings.width || 1024,
       height: settings.height || 576,
-      seed: settings.seed || 100,
+      seed: settings.seed ?? 100,
       ...fluxKleinLoraPayload(settings),
     });
-    progress?.set(`${label}: queueing Flux/Klein workflow...`, percentBase + percentSpan * 0.45);
+    progress?.set(`${label}: queueing image workflow...`, percentBase + percentSpan * 0.45);
     const queued = await queueWorkflowPrompt(built.prompt);
     const promptId = queued?.prompt_id;
-    if (!promptId) throw new Error("ComfyUI queued the Flux/Klein image but did not return a prompt_id.");
+    if (!promptId) throw new Error("ComfyUI queued the image but did not return a prompt_id.");
     const images = await waitForImages(promptId, (message) => {
       progress?.set(`${label}: ${message}\nPrompt ID: ${promptId}`, percentBase + percentSpan * 0.72);
     });
@@ -904,16 +907,16 @@ export function createImageGeneration({
     const settings = saveFluxKleinSettingsFromPanel();
     const prompt = ensureSegmentT2IPromptHasTrigger(segment, "flux_klein", settings.prompt || fluxPrompt.value || "");
     if (!prompt) {
-      toast("Hey, you need a Flux/Klein prompt first. Click Gemma Flux Prompt or type one into the Flux/Klein prompt box.", true);
+      toast("Enter a prompt or click Create Image Prompt first.", true);
       return;
     }
     let progress = null;
     try {
       setButtonGroupState(fluxCreateButtons, { disabled: true, text: "Creating..." });
-      progress = createProgressWindow("Creating Flux/Klein image");
-      progress.set("Autosaving session/SRT before Flux/Klein image...", 8);
-      await autoSaveSessionQuiet("Flux/Klein image");
-      progress.set("Building hidden Flux/Klein workflow...", 30);
+      progress = createProgressWindow("Creating image");
+      progress.set("Autosaving session/SRT before image...", 8);
+      await autoSaveSessionQuiet("image");
+      progress.set("Building image workflow...", 30);
       const built = await postJson("/vrgdg/workflow_runner/build_flux_klein_prompt", {
         prompt,
         image_ingredients: settings.image_ingredients || [],
@@ -922,13 +925,13 @@ export function createImageGeneration({
         vae_name: settings.vae_name || "",
         width: settings.width || 1024,
         height: settings.height || 576,
-        seed: settings.seed || 100,
+        seed: settings.seed ?? 100,
         ...fluxKleinLoraPayload(settings),
       });
-      progress.set("Queueing Flux/Klein workflow...", 50);
+      progress.set("Queueing image workflow...", 50);
       const queued = await queueWorkflowPrompt(built.prompt);
       const promptId = queued?.prompt_id;
-      if (!promptId) throw new Error("ComfyUI queued the Flux/Klein image but did not return a prompt_id.");
+      if (!promptId) throw new Error("ComfyUI queued the image but did not return a prompt_id.");
       progress.set(`Queued prompt ID:\n${promptId}\n\nWaiting for image...`, 65);
       const images = await waitForImages(promptId, (message) => progress.set(`${message}\nPrompt ID: ${promptId}`, 80));
       pushHistory();
@@ -942,15 +945,15 @@ export function createImageGeneration({
       segment.preview_mode = "image";
       syncPreview(segment);
       render();
-      await autoSaveSessionQuiet("Flux/Klein image complete");
-      progress.set("Flux/Klein preview ready.", 100);
+      await autoSaveSessionQuiet("image complete");
+      progress.set("Image preview ready.", 100);
       progress.close(900);
-      toast("Flux/Klein image preview ready.");
+      toast("Image preview ready.");
     } catch (error) {
       progress?.set(`Error:\n${String(error?.message || error)}`, 100);
       toast(String(error?.message || error), true);
     } finally {
-      setButtonGroupState(fluxCreateButtons, { disabled: false, text: "Create with Flux/Klein" });
+      setButtonGroupState(fluxCreateButtons, { disabled: false, text: "Create Image" });
     }
   }
 

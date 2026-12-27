@@ -3,6 +3,7 @@
 from typing import Any, Dict
 
 from ..minimax.settings_payload import minimax_h3_defaults
+from ..runner.h3_image_settings import _minimax_h3_image_defaults
 
 
 def get_modes_catalog() -> Dict[str, Any]:
@@ -82,6 +83,16 @@ def get_modes_catalog() -> Dict[str, Any]:
             },
         },
         "image_modes": {
+            "minimax_h3_image": {
+                "name": "MiniMax H3 Image",
+                "prompt_fields": ["t2i_prompt", "flux_prompt"],
+                "instruction_key": "minimax_h3_image_t2i",
+                "settings_group": "minimax_h3_image",
+                "defaults": _minimax_h3_image_defaults(),
+                "settings_keys": ["unet_name", "clip_name", "vae_name", "steps", "cfg", "sampler_name", "scheduler", "denoise", "output_width", "output_height", "seed", "seed_mode", "use_loras", "lora_count", "loras"],
+                "supports": {"reference_conditioning": True, "max_reference_images": 8, "scene_override": True, "batch": True, "reference_card_generation": True, "custom_loras": True},
+                "notes": "Defaults to 5472x3072 generation and 1920x1080 delivery resize. References and LoRAs are configurable; image_generate and reference_image_generate accept mode minimax_h3_image.",
+            },
             "zimage": {
                 "name": "Z-Image Turbo",
                 "prompt_fields": ["t2i_prompt"],

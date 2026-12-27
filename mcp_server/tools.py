@@ -677,6 +677,13 @@ def _reference_image_generate(client: VrgdgApiClient, args: Dict[str, Any]) -> D
 
 
 @_safe_call
+def _reference_images_generate(client: VrgdgApiClient, args: Dict[str, Any]) -> Dict[str, Any]:
+    pid, kind = args["project_id"], args.get("kind", "subjects")
+    payload = {k: v for k, v in args.items() if k not in ("project_id", "kind")}
+    return format_tool_result(client.post(f"/projects/{pid}/references/{kind}/images/generate", json_data=payload))
+
+
+@_safe_call
 def _t57_reference_describe(client: VrgdgApiClient, args: Dict[str, Any]) -> Dict[str, Any]:
     pid, kind, rid = args["project_id"], args.get("kind", "subjects"), args["ref_id"]
     payload = {k: v for k, v in args.items() if k not in ("project_id", "kind", "ref_id")}
@@ -900,7 +907,7 @@ ALL_TOOLS: Dict[str, ToolDefinition] = {
         description=(
             "Update project-level video, image, or engine settings (T8). `settings` is grouped: "
             "{\"minimax_h3\": {...}, \"project\": {...}, \"ltx_video\": {...}, \"zimage\": {...}, "
-            "\"flux_klein\": {...}, \"llm\": {...}, \"post_process\": {...}}. Only the keys you send change. "
+            "\"flux_klein\": {...}, \"minimax_h3_image\": {...}, \"llm\": {...}, \"post_process\": {...}}. Only the keys you send change. "
             "Call minimax_settings_schema for every MiniMax H3 key (render passes, 2 Pass Advanced tiles, "
             "seam controls, LoRAs) with types, allowed values and limits. Invalid values are rejected "
             "with SETTINGS_INVALID."
@@ -1371,7 +1378,7 @@ ALL_TOOLS: Dict[str, ToolDefinition] = {
     ),
     "prompts_generate": ToolDefinition(
         name="prompts_generate",
-        description="Generate image or video prompts for scenes using LLM (T31).",
+        description="Generate image or video prompts for one scene or a batch using the saved LLM (T31). params.mode minimax_h3_image selects H3's four-section image instructions and ordered references. Image edits use kind edit with params.target image and edit_request; existing scene prompts are loaded automatically.",
         input_schema={
             "type": "object",
             "properties": {
@@ -1403,13 +1410,20 @@ ALL_TOOLS: Dict[str, ToolDefinition] = {
     ),
     "image_generate": ToolDefinition(
         name="image_generate",
-        description="Submit an image generation job for a scene or batch (T33). mode krea2 uses Reference Builder settings and two Krea-only passes; krea2_2pass uses scene Krea settings. For reference cards use reference_image_generate.",
+        description="Submit a scene image or sequential batch (T33). Set params.mode to minimax_h3_image for H3 Image editing: uses saved H3 settings, ordered scene references, selectable LoRAs, 16 MP generation and a configurable delivery resize. Explicit params.image_ingredients replaces mapped references. Other modes are unchanged. For reference cards use reference_image_generate or reference_images_generate.",
         input_schema={
             "type": "object",
             "properties": {
                 "project_id": {"type": "string"},
                 "scene_id": {"type": "string", "description": SCENE_ID_HINT},
-                "params": {"type": "object"},
+                "params": {"type": "object", "properties": {
+                    "mode": {"type": "string", "description": "Image mode from modes_list; minimax_h3_image selects H3 Image."},
+                    "prompt": {"type": "string"},
+                    "image_ingredients": {"type": "array", "items": {"type": "object", "properties": {"path": {"type": "string"}, "data": {"type": "string"}, "name": {"type": "string"}}}},
+                    "output_width": {"type": "integer"}, "output_height": {"type": "integer"},
+                    "use_loras": {"type": "boolean"}, "lora_count": {"type": "integer"},
+                    "loras": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "strength": {"type": "number"}}}},
+                }},
             },
             "required": ["project_id"],
         },
@@ -1711,9 +1725,9 @@ ALL_TOOLS: Dict[str, ToolDefinition] = {
     "reference_image_generate": ToolDefinition(
         name="reference_image_generate",
         description=(
-            "Generate and save an image on a Reference Builder subject or location card with Krea 2 only, "
-            "using its two-pass generation and refinement workflow. Uses saved reference_krea2_settings; "
-            "settings overrides apply to this run. Supply prompt or use the card's description. "
+            "Generate and save a Reference Builder subject or location image. mode minimax_h3_image uses H3 Image; "
+            "krea2 (default) and krea2_2pass use Krea's two passes. Settings overrides apply to this run. "
+            "Supply prompt or use the card's description. generate_prompt asks the saved LLM to write model-specific reference instructions first. "
             "Returns a GPU job; use job_wait. Existing image files are preserved. No Z-image enhancer."
         ),
         input_schema={
@@ -1722,13 +1736,31 @@ ALL_TOOLS: Dict[str, ToolDefinition] = {
                 "project_id": {"type": "string"},
                 "kind": {"type": "string", "enum": ["subjects", "locations"], "default": "subjects"},
                 "ref_id": {"type": "string", "description": "Saved reference card ID from references_get."},
+                "mode": {"type": "string", "enum": ["krea2", "krea2_2pass", "minimax_h3_image"], "default": "krea2"},
+                "generate_prompt": {"type": "boolean", "default": False},
+                "image_ingredients": {"type": "array", "maxItems": 8, "items": {"type": "object"}},
                 "prompt": {"type": "string", "description": "Image prompt; defaults to the card's saved description."},
-                "settings": {"type": "object", "description": "Krea overrides: krea_unet_name, krea_clip_name, krea_vae_name, first_pass_width/height, width/height (final), seed and seed_mode. No Z-image models are used."},
+                "settings": {"type": "object", "description": "H3 overrides: unet_name, clip_name, vae_name, output_width/output_height, seed/seed_mode, use_loras, lora_count and loras [{name,strength}]. Krea retains its existing settings. H3 defaults to 16 MP generation."},
                 "timeout_seconds": {"type": "number", "minimum": 1, "default": 600},
             },
             "required": ["project_id", "ref_id"],
         },
         handler=_reference_image_generate,
+    ),
+    "reference_images_generate": ToolDefinition(
+        name="reference_images_generate",
+        description="Generate subject or location reference images sequentially. Uses the same H3 Image/Krea settings as reference_image_generate. Defaults to cards missing images; ref_ids restricts the batch. Returns a GPU job; job_wait tracks progress. Stops on cancellation or failure; saved outputs are preserved.",
+        input_schema={"type": "object", "properties": {
+            "project_id": {"type": "string"},
+            "kind": {"type": "string", "enum": ["subjects", "locations"], "default": "subjects"},
+            "mode": {"type": "string", "enum": ["krea2", "krea2_2pass", "minimax_h3_image"], "default": "krea2"},
+            "ref_ids": {"type": "array", "items": {"type": "string"}},
+            "only_missing": {"type": "boolean", "default": True},
+            "generate_prompt": {"type": "boolean", "default": False},
+            "prompt": {"type": "string"}, "settings": {"type": "object"},
+            "timeout_seconds": {"type": "number", "minimum": 1, "default": 600},
+        }, "required": ["project_id"]},
+        handler=_reference_images_generate,
     ),
     "reference_describe": ToolDefinition(
         name="reference_describe",

@@ -131,7 +131,7 @@ Every Video Builder project resides in a dedicated directory on disk:
 | [flow_automation/](flow_automation) | Node.js / Playwright / Puppeteer automation scripts for browser-driven generation workflows | `flow-poc.mjs`, `manual-bridge.mjs`, `meta-ai-poc.mjs` |
 | [web/](web) | ComfyUI web extensions, Video Builder application (79 ESM modules), Storyboard UI (22 ESM modules) | `music_video_builder/`, `storyboard_builder/`, `VRGDG_*.js` |
 | [agent_api/](agent_api) | Headless REST API (`/vrgdg/api/v1`), transactional mutations, job management, SSE events, orchestrator | `router.py`, `mutations.py`, `jobs.py`, `envelope.py`, `paths.py`, `orchestrator/` |
-| [mcp_server/](mcp_server) | Local-only (git-ignored) zero-dependency MCP server (JSON-RPC 2.0 stdio): 69 named tools plus one generated `api_*` tool per other endpoint and `api_request`, doc resources, prompt templates | `__main__.py`, `server.py`, `tools.py`, `endpoint_tools.py`, `resources.py`, `prompts.py`, `client.py` |
+| [mcp_server/](mcp_server) | Local-only (git-ignored) zero-dependency MCP server (JSON-RPC 2.0 stdio): 78 named tools plus one generated `api_*` tool per other endpoint and `api_request`, doc resources, prompt templates | `__main__.py`, `server.py`, `tools.py`, `endpoint_tools.py`, `resources.py`, `prompts.py`, `client.py` |
 | [scripts/](scripts) | Standalone tooling, workflow generation scripts, backport utilities, Photoshop integration, contract exporters | `build_minimax_h3_ref2va_2pass_audio_api.py`, `far_face_repair_backend.py`, `export_openapi.py`, `export_api_endpoints.py`, `export_minimax_defaults.mjs` |
 | [tests/](tests) | 84 test suites covering Python backend logic, node collision checks, and JavaScript UI contracts | `test_node_registration.py`, `test_atomic_write.py`, `builder_source.py` |
 
@@ -796,11 +796,20 @@ The `mcp_server` package is a standalone, zero-dependency Model Context Protocol
 > `mcp_server/` is local-only (listed in `.gitignore`). `tests/test_mcp_server.py` and `tests/test_mcp_endpoints.py` need the folder.
 
 #### Tools
-- **Named tools (69)**, written by hand in `tools.py`:
+#### MiniMax H3 Image
+
+Use `modes_list` to inspect `minimax_h3_image`. This mode creates still images locally in ComfyUI. Check the installed diffusion model, text encoder, image VAE and LoRAs before submitting a job. The default four-step preset expects both LoRAs named in the workflow. Users can change the files or disable LoRAs and choose compatible sampling settings. The graph needs MiniMaxH3ImageConditioning and ImageResizeKJv2 with NVIDIA RTX VSR support.
+
+- To generate a character or environment, call `reference_image_generate` with `project_id`, `kind` (`subjects` or `locations`), `ref_id` and `mode` set to `minimax_h3_image`. Supply a prompt or use the saved description. Set `generate_prompt` to true to ask the configured LLM to write a three-view character sheet or an empty location. The LLM may be remote depending on the user's settings.
+- To fill missing cards, use `reference_images_generate` with the same mode and kind. Optional `ref_ids` limit the batch. Leave `only_missing` true to keep existing pictures. Wait for the job to finish before using the new cards.
+- To create a start frame, map references to the scene. Use `prompts_generate` with `kind` set to `image` if a prompt is needed, then use `image_generate`. For one scene pass the project and scene IDs and set `params.mode` to `minimax_h3_image`. For `prompts_generate` also set `scope` to `one`. Supply up to eight ordered `params.image_ingredients` to replace automatic mapping. Pass an empty array for text only.
+- The default canvas is 5472 × 3072. The output resize defaults to 1920 × 1080. Use `output_width` and `output_height` for delivery size. For reference tools put overrides in `settings`. For scene tools put them in `params`. Use `project_update_settings` with the `minimax_h3_image` group to save a preset.
+
+- **Named tools (78)**, written by hand in `tools.py`:
   - *System and projects*: `system_health`, `list_modes`, `list_models`, `llm_active`, `project_list`, `project_create`, `project_get`, `project_summary`, `project_get_settings`, `project_update_settings`, `minimax_settings_schema`, `project_duplicate`, `project_validate`, `project_export`, `project_delete`.
   - *Audio, lyrics, timeline*: `audio_attach`, `audio_analyze`, `audio_stems_split`, `lyrics_set`, `lyrics_transcribe`, `lyrics_align`, `timeline_build`, `timeline_from_lines`, `timeline_enforce_length`, `timeline_notes_list`, `timeline_note_create`, `timeline_note_update`, `timeline_note_delete`.
   - *Scenes*: `scene_list`, `scene_get`, `scene_update`, `scene_insert`, `scene_delete`, `scene_split_merge_move_resize`, `scenes_bulk_edit`.
-  - *References and story*: `references_get`, `reference_upsert`, `references_extract`, `reference_describe`, `reference_extract_locations`, `reference_assign_scenes`, `reference_scene_mapping_set`, `refmod_create`, `story_get_set`, `story_generate`, `story_settings`, `story_create`.
+  - *References and story*: `references_get`, `reference_upsert`, `references_extract`, `reference_describe`, `reference_image_generate`, `reference_images_generate`, `reference_extract_locations`, `reference_assign_scenes`, `reference_scene_mapping_set`, `refmod_create`, `story_get_set`, `story_generate`, `story_settings`, `story_create`.
   - *Prompts*: `prompts_generate`, `minimax_prompts`, `instructions_get_set`.
   - *Generation and pipelines*: `image_generate`, `image_set_from_upload`, `image_approve_revert`, `video_render`, `video_recover`, `video_select_take`, `latents_status_rebuild`, `post_apply`, `stitch_final`, `pipeline_build_full_video`, `pipeline_from_song`, `pipeline_plan`.
   - *Jobs and files*: `job_get`, `job_wait`, `job_cancel`, `job_retry`, `asset_view`, `asset_download_url`, `upload_file`.

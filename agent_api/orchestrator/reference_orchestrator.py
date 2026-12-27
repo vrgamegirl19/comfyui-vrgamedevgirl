@@ -15,7 +15,8 @@ from typing import Any, Dict, List, Optional
 from ...llm import image_prompt_generation as img_gen
 from ..errors import ComfyExecutionError, JobCancelledError, ValidationError
 from ...builder.media import _save_flux_reference_image
-from ...runner.image_workflows import _build_krea2_reference_api_prompt
+from ...runner.image_workflows import _build_krea2_reference_api_prompt, _build_minimax_h3_image_api_prompt
+from ...runner.h3_image_settings import effective_h3_image_settings
 from .comfy_client import extract_images_from_history, get_comfy_client
 from ..jobs.manager import JobManager, get_job_manager
 from ..jobs.models import Job
@@ -349,14 +350,15 @@ def assign_scenes(project_id: str, params: Optional[Dict[str, Any]] = None) -> D
 # ---------------------------------------------------------------------------
 
 def prepare_reference_image_request(project_id: str, kind: str, ref_id: str, params: Dict[str, Any]):
-    """Resolve a saved card and its Krea settings without changing the project."""
+    """Resolve a saved card and selected image settings without changing the project."""
     if not isinstance(params, dict):
         raise ValidationError("Request body must be an object.")
     list_key = REFERENCE_KINDS.get(str(kind or "").strip().lower())
     if not list_key:
         raise ValidationError("kind must be 'subjects' or 'locations'.")
-    if str(params.get("mode") or "krea2").lower() not in {"krea2", "krea2_2pass"}:
-        raise ValidationError("Reference image mode must be 'krea2' or 'krea2_2pass' (Krea 2 only, two passes).")
+    mode = str(params.get("mode") or "krea2").strip().lower()
+    if mode not in {"krea2", "krea2_2pass", "minimax_h3_image"}:
+        raise ValidationError("Reference image mode must be krea2, krea2_2pass, or minimax_h3_image.")
     overrides = params.get("settings", {})
     if not isinstance(overrides, dict):
         raise ValidationError("settings must be an object.")
@@ -373,19 +375,36 @@ def prepare_reference_image_request(project_id: str, kind: str, ref_id: str, par
     prompt = _text(params.get("prompt") or item.get("description"))
     if not prompt:
         raise ValidationError("Provide a prompt or save a description on the reference first.")
-    settings = dict(session.get("reference_krea2_settings") or {})
+    settings = effective_h3_image_settings(session) if mode == "minimax_h3_image" else dict(session.get("reference_krea2_settings") or {})
     settings.update(overrides)
+    if "image_ingredients" in params:
+        settings["image_ingredients"] = params["image_ingredients"]
     settings["prompt"] = prompt
     return folder, list_key, item, settings
 
 
 async def run_reference_image_job(job: Job, manager: JobManager) -> Dict[str, Any]:
-    params = dict(job.params or {})
+    return await _generate_reference_image(job, manager, dict(job.params or {}))
+
+
+async def _generate_reference_image(job, manager, params, start=0, span=100):
     ref_id = params.get("ref_id", "")
     folder, list_key, item, request = prepare_reference_image_request(job.project_id, params.get("kind", "subjects"), ref_id, params)
-    manager.update_progress(job.id, 10.0, "compiling_graph", message="Building Krea 2 reference image (two passes)...")
+    mode = str(params.get("mode") or "krea2").strip().lower()
+    h3 = mode == "minimax_h3_image"
+    label = "H3 Image" if h3 else "Krea 2"
+    if job.cancel_requested:
+        raise JobCancelledError(job.id)
+    if params.get("generate_prompt"):
+        _, session = _get_active_session_and_folder(job.project_id)
+        llm_request = {**llm_payload_from_session(session), "project_folder": folder,
+            "reference_type": "subject" if list_key == "subjects" else "location",
+            "source_text": request["prompt"], "image_edit_model": "minimax_h3_image" if h3 else "krea2"}
+        generated = await asyncio.to_thread(img_gen._generate_reference_image_prompt, prepare_llm_payload(llm_request))
+        request["prompt"] = generated["prompt"]
+    manager.update_progress(job.id, start + span * 0.1, "compiling_graph", message=f"Building {label} reference image...")
     try:
-        built = await asyncio.to_thread(_build_krea2_reference_api_prompt, request)
+        built = await asyncio.to_thread(_build_minimax_h3_image_api_prompt if h3 else _build_krea2_reference_api_prompt, request)
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
     if job.cancel_requested:
@@ -394,11 +413,11 @@ async def run_reference_image_job(job: Job, manager: JobManager) -> Dict[str, An
     queued = await asyncio.to_thread(client.queue_prompt, built["prompt"])
     prompt_id = queued["prompt_id"]
     manager.set_current_comfy_prompt(job.id, prompt_id, project_folder=folder)
-    manager.update_progress(job.id, 30.0, "generating", message="Generating and refining with Krea 2...")
+    manager.update_progress(job.id, start + span * 0.3, "generating", message=f"Generating with {label}...")
     history = await client.wait_for_prompt(prompt_id, timeout_seconds=float(params.get("timeout_seconds", 600)), check_cancel=lambda: job.cancel_requested)
     images = extract_images_from_history(history, prompt_id)
     if not images:
-        raise ComfyExecutionError("Krea 2 produced no reference image.", prompt_id=prompt_id)
+        raise ComfyExecutionError(f"{label} produced no reference image.", prompt_id=prompt_id)
     if job.cancel_requested:
         raise JobCancelledError(job.id)
     saved = await asyncio.to_thread(_save_flux_reference_image, {
@@ -412,9 +431,41 @@ async def run_reference_image_job(job: Job, manager: JobManager) -> Dict[str, An
             raise ValidationError(f"Reference '{ref_id}' was removed while its image was generating.")
         target["image"] = {"path": saved["saved_path"], "data": "", "name": os.path.basename(saved["saved_path"])}
         result = _persist_session(folder, session)
-    manager.update_progress(job.id, 100.0, "completed", message="Reference image saved.")
+    manager.update_progress(job.id, start + span, "completed", message="Reference image saved.")
     return {"id": ref_id, "kind": list_key, "image": target["image"], "saved_path": saved["saved_path"],
-            "mode": "krea2_2pass", "used_seed": built.get("used_seed"), "revision": result.get("revision")}
+            "mode": "minimax_h3_image" if h3 else "krea2_2pass", "prompt": request["prompt"],
+            "used_seed": built.get("used_seed"), "revision": result.get("revision")}
+
+
+def prepare_reference_image_batch_request(project_id, kind, params):
+    if not isinstance(params, dict):
+        raise ValidationError("Request body must be an object.")
+    list_key = REFERENCE_KINDS.get(str(kind or "").strip().lower())
+    if not list_key:
+        raise ValidationError("kind must be subjects or locations.")
+    _, session = _get_active_session_and_folder(project_id)
+    cards = _refs(session).get(list_key) or []
+    ids = params.get("ref_ids")
+    if ids is not None and (not isinstance(ids, list) or any(not isinstance(item, str) for item in ids)):
+        raise ValidationError("ref_ids must be a list of card IDs.")
+    selected = list(dict.fromkeys(ids)) if ids is not None else [item["id"] for item in cards if item.get("id")]
+    if params.get("only_missing", True):
+        selected = [rid for rid in selected if not any(item.get("id") == rid and ((item.get("image") or {}).get("path") or (item.get("image") or {}).get("data")) for item in cards)]
+    for rid in selected:
+        prepare_reference_image_request(project_id, kind, rid, params)
+    return selected
+
+
+async def run_reference_images_job(job, manager):
+    params = dict(job.params or {})
+    ids = prepare_reference_image_batch_request(job.project_id, params.get("kind", "subjects"), params)
+    results = []
+    for index, rid in enumerate(ids):
+        if job.cancel_requested:
+            raise JobCancelledError(job.id)
+        result = await _generate_reference_image(job, manager, {**params, "ref_id": rid}, index * 100 / len(ids), 100 / len(ids))
+        results.append(result)
+    return {"processed": len(results), "results": results}
 
 
 def run_reference_describe_job(job: Job, manager: JobManager) -> Dict[str, Any]:
@@ -432,4 +483,5 @@ def register_reference_orchestrator_handlers(manager: Optional[JobManager] = Non
     manager = manager or get_job_manager()
     manager.register_handler("reference.describe", run_reference_describe_job)
     manager.register_handler("reference.image_generate", run_reference_image_job)
+    manager.register_handler("reference.images_generate", run_reference_images_job)
     manager.register_handler("reference.extract_locations", run_extract_locations_job)

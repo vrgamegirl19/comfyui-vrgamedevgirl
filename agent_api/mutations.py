@@ -5,6 +5,7 @@ import re
 import copy
 import shutil
 import uuid
+from ..runner.h3_image_settings import effective_h3_image_settings
 from typing import Any, Dict, List, Optional
 
 from ..builder.audio import (
@@ -2253,8 +2254,29 @@ _SETTINGS_GROUP_SESSION_KEYS = {
     "ltx_video": "i2v_video_settings",
     "zimage": "zimage_settings",
     "flux_klein": "flux_klein_settings",
+    "minimax_h3_image": "flux_klein_settings",
 }
 _SETTINGS_FLAT_GROUPS = {"project", "llm", "post_process"}
+
+
+def _activate_h3_image_settings(session, values):
+    current = session.get("flux_klein_settings") or {}
+    presets = dict(current.get("image_edit_presets") or {})
+    previous = current.get("image_edit_model") or "flux_klein"
+    presets[previous] = {k: v for k, v in current.items() if k != "image_edit_presets"}
+    session["flux_klein_settings"] = {**effective_h3_image_settings(session), **values,
+        "image_edit_model": "minimax_h3_image", "image_edit_presets": presets}
+    session["image_model_mode"] = "flux_klein"
+
+
+def _restore_flux_preset(session):
+    current = session.get("flux_klein_settings") or {}
+    if current.get("image_edit_model") != "minimax_h3_image":
+        return
+    presets = dict(current.get("image_edit_presets") or {})
+    presets["minimax_h3_image"] = effective_h3_image_settings(session)
+    session["flux_klein_settings"] = {**presets.get("flux_klein", {}),
+        "image_edit_model": "flux_klein", "image_edit_presets": presets}
 
 
 def patch_project_settings(
@@ -2277,9 +2299,15 @@ def patch_project_settings(
                 from .thumbnail import apply_settings_patch as apply_thumbnail_patch
 
                 session[key] = apply_thumbnail_patch(folder, session.get(key), val)
+            elif key == "minimax_h3_image" and isinstance(val, dict):
+                _activate_h3_image_settings(session, val)
             elif key in _SETTINGS_FLAT_GROUPS and isinstance(val, dict):
                 # Flat groups live as top-level session keys (e.g. lut_enabled, gemma_context_limit).
                 session.update(val)
+                if key == "project" and val.get("image_model_mode") == "minimax_h3_image":
+                    _activate_h3_image_settings(session, {})
+                elif key == "project" and val.get("image_model_mode") == "flux_klein":
+                    _restore_flux_preset(session)
             elif group_key and isinstance(val, dict):
                 # Nested groups live under the key the Video Builder UI saves and reads.
                 current = session.get(group_key) if isinstance(session.get(group_key), dict) else {}

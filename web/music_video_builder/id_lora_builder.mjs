@@ -488,7 +488,7 @@ export function createIdLoraBuilder({
       return card;
     };
     const textMappingButton = makeButton("I2V / T2V Text Mapping", "primary");
-    const imageRefsButton = makeButton("Flux / Nano Image References", "primary");
+    const imageRefsButton = makeButton("H3 / Flux / Nano Image References", "primary");
     const ltxRefsButton = makeButton(miniMaxProject ? "Reference to Video" : "LTX Reference to Video", "primary");
     const videoToVideoRefsButton = makeButton("Video to Video", "primary");
     const ingredientsRefsButton = makeButton("Ingredients to Video", "primary");
@@ -496,7 +496,7 @@ export function createIdLoraBuilder({
     const close = makeButton("Cancel", "neutral");
     choices.append(
       choiceCard(textMappingButton, "Text-only character/location mapping for LLM image planning, Image to Video prompt writing, and Text to Video prompt writing. No reference images are sent."),
-      choiceCard(imageRefsButton, "Image reference setup for Flux/Klein and Nano B image generation. Use when those image modes should receive character/location images."),
+      choiceCard(imageRefsButton, "Image reference setup for H3 Image, Flux/Klein and Nano B image generation. Use when those image modes should receive character/location images."),
       choiceCard(ltxRefsButton, miniMaxProject
         ? "Build and map ordered character, location, prop, style, or storyboard images for MiniMax Reference to Video."
         : "LTX Reference-to-Video setup for the MSR LoRA workflow. Uses reference images for the video render."),

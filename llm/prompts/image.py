@@ -195,6 +195,8 @@ def _image_prompt_edit_instructions(payload):
         )
         if reference_opening:
             mode_rules += f" The revised prompt must start with exactly this reference opening before the rest of the prompt: \"{reference_opening}, create\"."
+    elif prompt_mode == "minimax_h3_image":
+        mode_rules = "This is a MiniMax H3 Image prompt. Preserve its four sections and <Picture N>/<Subject N> reference relationships while applying the requested edit."
     elif prompt_mode == "flux_klein":
         mode_rules = (
             "This is a Flux/Klein image prompt. Preserve mapped subject and location identity from the prompt/reference context unless the user explicitly asks to change them. "
@@ -237,10 +239,10 @@ def _image_prompt_edit_instructions(payload):
         "When full scene context is disabled, use only the current prompt and user requested change.\n"
         "When full scene context is enabled, you may use the supplied scene context for a larger but still controlled rewrite.\n"
         f"{mode_rules}\n"
-        "Do not add captions, text overlays, markdown, labels, bullet points, explanations, or commentary.\n"
-        "Do not mention this edit request. Do not describe what changed.\n"
-        "Return only one clean revised image prompt paragraph.\n\n"
-        f"Current prompt:\n{current_prompt}\n\n"
+        + ("Do not add commentary, captions or unrequested image text. Keep the four required section labels.\n" if prompt_mode == "minimax_h3_image" else "Do not add captions, text overlays, markdown, labels, bullet points, explanations, or commentary.\n")
+        + "Do not mention this edit request. Do not describe what changed.\n"
+        + ("Return the complete revised prompt with subject_definitions:, summary:, retention_analysis:, and detailed_description: in that order.\n\n" if prompt_mode == "minimax_h3_image" else "Return only one clean revised image prompt paragraph.\n\n")
+        + f"Current prompt:\n{current_prompt}\n\n"
         f"User requested change:\n{edit_request}\n\n"
         f"Reference image provided: {use_vision_reference}"
         f"{context_text}"

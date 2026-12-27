@@ -14,6 +14,11 @@ export const LTX_25_MODEL_DOWNLOADS = [
   { label: "LTX 2.5 Audio VAE", url: "https://huggingface.co/Lightricks/LTX-2.5/resolve/main/vae/ltx-2.5-audio-vae-bf16.safetensors" },
   { label: "LTX 2.5 Latent Upscaler", url: "https://huggingface.co/Lightricks/LTX-2.5/resolve/main/latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors" },
 ];
+export const MINIMAX_H3_IMAGE_MODEL_DOWNLOADS = [
+  { label: "H3 Image diffusion models — choose a variant", url: "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/tree/main/diffusion_models" },
+  { label: "H3 Image text encoders — choose a variant", url: "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/tree/main/text_encoders" },
+  { label: "H3 Image VAE models", url: "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/tree/main/vae" },
+];
 export const MINIMAX_H3_MODEL_DOWNLOADS = [
   { label: "Diffusion models", choices: [
     { label: "Official MiniMax H3 — FL2VA / Ref2VA", url: "https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/diffusion_models" },
@@ -126,6 +131,19 @@ export const QWEN_LLM_MODEL_DOWNLOADS = [
   { label: "Qwen3.8 vision mmproj (rename to qwen-mmproj-BF16.gguf)", url: "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/mmproj-BF16.gguf" },
 ];
 export const MODEL_FOLDER_HINTS = {
+  "MiniMax H3 Image": `ComfyUI/
+models/
+  diffusion_models/
+    <chosen MiniMax H3 Image diffusion model>
+  text_encoders/
+    <chosen Qwen3-VL 32B MiniMax H3 text encoder>
+  vae/
+    <chosen MiniMax H3 Image VAE>
+  loras/
+    <your selected H3 LoRAs>
+
+Choose model variants from the linked folders, then select the downloaded files in the H3 Image settings.
+The generation text encoder is Qwen3-VL 32B. The prompt-enhancer models in the text_encoders folder serve a separate purpose.`,
   "LLM / Gemma": `ComfyUI/
 models/
   LLM/

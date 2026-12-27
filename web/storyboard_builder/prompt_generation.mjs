@@ -304,12 +304,19 @@ export function createPromptGeneration({
   }
 
   function storyboardGemmaPayload(scene, overrides = {}) {
-    const payload = storyboardGptPayload(state, [scene]);
+    const imageMode = state.imagePromptModes?.[scene.id] || state.imageMode;
+    const payload = storyboardGptPayload({...state, imageMode}, [scene]);
     const imageStyle = normalizeStoryLayer(state.storyLayer);
     return {
       ...(state.gemmaSettings || {}),
       ...overrides,
       storyboard_payload: payload,
+      project_folder: state.projectFolder || "",
+      scene_id: scene.id || "",
+      ...(state.mode !== "image_to_video_prep" ? {
+        builder_instruction_key: {minimax_h3_image: "minimax_h3_image_t2i", flux_klein: "flux_klein_t2i", zimage: "zimage_t2i", ernie_image: "ernie_t2i", krea2_2pass: "krea2_t2i", nano_banana: "nano_b_t2i", flow_gpt: "flow_gpt_t2i"}[imageMode] || "",
+        image_edit_model: imageMode,
+      } : {}),
       image_world_style: imageStyle.image_world_style,
       image_custom_style_direction: imageStyle.image_custom_style_direction,
       max_new_tokens: 2000,
@@ -326,7 +333,7 @@ export function createPromptGeneration({
       progress?.set(`${progressLabel || normalized.label || `Scene ${normalized.scene_number}`}: sending image scene card to ${runnerName}...\nThis creates the text-to-image prompt for Image Prep.`, progressPercent);
       const data = await postJson("/vrgdg/storyboard/gemma_image_prompt", storyboardGemmaPayload(scene, { unload_after: unloadAfter, max_new_tokens: 1200 }), STORYBOARD_GEMMA_TIMEOUT_MS);
       progress?.set(`${progressLabel || normalized.label || `Scene ${normalized.scene_number}`}: ${genericName} response received.\nRunner: ${data.runner || runnerName}\nSaving image prompt into the scene card...`, Math.min(96, progressPercent + 45));
-      const prompt = ensureStoryboardReferenceOpening(applyStoryboardTriggerPhrases(data.prompt, scene), scene, state.imageMode);
+      const prompt = ensureStoryboardReferenceOpening(applyStoryboardTriggerPhrases(data.prompt, scene), scene, state.imagePromptModes?.[scene.id] || state.imageMode);
       if (!prompt) throw new Error(`${genericName} returned an empty Storyboard image prompt.`);
       scene.image_prompt = prompt;
       scene.prompt_summary = "";

@@ -85,6 +85,8 @@ def video_engine(session: Dict[str, Any]) -> str:
 
 def image_mode(session: Dict[str, Any]) -> str:
     mode = session.get("image_model_mode") or _dict(session.get("flux_klein_settings")).get("image_model_mode")
+    if mode == "flux_klein" and _dict(session.get("flux_klein_settings")).get("image_edit_model") == "minimax_h3_image":
+        return "minimax_h3_image"
     return _text(mode) or "zimage"
 
 

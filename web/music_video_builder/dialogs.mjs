@@ -13,6 +13,7 @@ import {
   LTX_23_MODEL_DOWNLOADS,
   LTX_25_MODEL_DOWNLOADS,
   MINIMAX_H3_MODEL_DOWNLOADS,
+  MINIMAX_H3_IMAGE_MODEL_DOWNLOADS,
   MOSS_IMAGE_MODEL_DOWNLOADS,
   MODEL_FOLDER_HINTS,
   QWEN_LLM_MODEL_DOWNLOADS,
@@ -431,6 +432,11 @@ export function showModelDownloadModal({ modelSelections = [], select = "" } = {
         { title: "Ernie Image", note: "Ernie diffusion model, Ministral text encoder, and VAE.", downloads: ERNIE_MODEL_DOWNLOADS },
       ],
     }),
+    {
+      id: "h3-image", label: "H3 Image", groups: [
+        { title: "MiniMax H3 Image", note: "Image generation and editing. Open each model folder to choose the variant you want to use.", downloads: MINIMAX_H3_IMAGE_MODEL_DOWNLOADS },
+      ],
+    },
     catalogTab({
       id: "llm",
       label: "LLM Models",

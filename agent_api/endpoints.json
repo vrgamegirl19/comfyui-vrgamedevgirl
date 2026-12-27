@@ -782,6 +782,19 @@
     },
     {
       "body_keys": [],
+      "description": "Generate reference images sequentially as one tracked GPU job. Supports minimax_h3_image and Krea modes with the same settings and generate_prompt option as single-card generation. ref_ids restricts the batch; only_missing defaults true. All selected cards are validated before queueing. Stops on cancellation/failure and preserves completed outputs.",
+      "if_match": false,
+      "job": true,
+      "method": "POST",
+      "path": "/projects/{pid}/references/{kind}/images/generate",
+      "path_params": [
+        "pid",
+        "kind"
+      ],
+      "query": []
+    },
+    {
+      "body_keys": [],
       "description": "Delete a character or location (`kind` is `subjects` or `locations`) and its scene mappings.",
       "if_match": true,
       "job": false,
@@ -810,7 +823,7 @@
     },
     {
       "body_keys": [],
-      "description": "Generate and save a subject or location reference-card image with Krea 2 only (two passes), as a GPU job. kind is subjects or locations; rid is the saved card ID. prompt defaults to its description. Optional settings overrides reference_krea2_settings for this run: krea_unet_name, krea_clip_name, krea_vae_name, first_pass_width/height, width/height (final), seed and seed_mode; old Z-image settings are ignored. Existing image files are preserved. Poll the returned job_id. Invalid cards, modes or settings shapes return 400 before a job is submitted.",
+      "description": "Generate and save a subject or location reference image as a GPU job. mode minimax_h3_image uses H3 Image at 5472x3072 by default, resized to output_width/output_height (1920x1080 defaults); krea2 and krea2_2pass retain Krea generation/refinement. kind is subjects or locations, rid is a saved card ID. prompt defaults to the card description; generate_prompt true first asks the saved LLM to write the selected model reference prompt. H3 settings overrides include unet_name, clip_name, vae_name, seed/seed_mode, use_loras, lora_count and loras [{name,strength}]. image_ingredients accepts ordered path/data references for editing. Existing image files are preserved. Poll job_id. Invalid cards, modes or settings shapes fail before a job is submitted.",
       "if_match": false,
       "job": true,
       "method": "POST",
@@ -1086,7 +1099,7 @@
       "body_keys": [
         "scene_id"
       ],
-      "description": "Write one scene's image prompt with the LLM, from the scene's notes, lyric and references (`user_notes` overrides them).",
+      "description": "Write a scene image prompt with the saved LLM. mode minimax_h3_image uses H3 four-section instructions and up to eight ordered references; no references uses text-only generation. Global and scene H3 selections and instruction overrides are respected. user_notes and image_ingredients override saved inputs.",
       "if_match": false,
       "job": true,
       "method": "POST",
@@ -1224,7 +1237,7 @@
     },
     {
       "body_keys": [],
-      "description": "Change settings by group, for example `{\"minimax_h3\": {\"render_pass\": \"two_pass\"}}` or the attention options `{\"minimax_h3\": {\"two_pass_use_block_sparse_attention\": false, \"sage_attention\": \"auto\", \"use_memory_efficient_sage_attention\": true}}`. Honors If-Match (409 on a stale revision); an invalid value returns 400 SETTINGS_INVALID. Saved under the same keys the Video Builder uses. The project group accepts `use_structured_outputs` and `omit_lyrics_from_video_prompts` (both default false); lyric omission applies to singing with supplied audio only.",
+      "description": "Change grouped settings with If-Match revision checking. minimax_h3_image accepts H3 Image model, sampling, delivery resize, seed and LoRA settings. This activates H3 Image in the Builder while preserving the previous Flux preset. GET settings and GET modes expose the H3 defaults. Existing video/image/LLM groups retain their behavior.",
       "if_match": true,
       "job": false,
       "method": "PATCH",
@@ -1569,7 +1582,7 @@
     },
     {
       "body_keys": [],
-      "description": "Generate images for many scenes. Krea 2 modes use Krea-only generation and refinement; the krea2 alias uses reference_krea2_settings.",
+      "description": "Generate scene images sequentially with the same mode/settings as scene image generation, including minimax_h3_image, ordered references and LoRAs. scene_ids restricts targets; run_mode controls missing versus regenerated images. Honors cancellation and preserves completed outputs.",
       "if_match": false,
       "job": true,
       "method": "POST",
@@ -1853,7 +1866,7 @@
     },
     {
       "body_keys": [],
-      "description": "Generate a scene image with ComfyUI. mode krea2 now uses the Reference Builder Krea 2 two-pass settings and no Z-image; krea2_2pass uses saved scene Krea settings. For reference-card images use POST /projects/{pid}/references/{kind}/{rid}/image/generate.",
+      "description": "Generate a scene image with ComfyUI. mode minimax_h3_image uses saved H3 settings and ordered mapped character/location images plus enabled global and scene ingredients. Explicit image_ingredients (up to eight) replaces that list; [] creates from text. H3 defaults to 16 MP with output_width/output_height controlling delivery resize. Select LoRAs with use_loras, lora_count and loras [{name,strength}]; model/seed/sampling overrides are supported. Krea modes retain existing behavior. The mode defaults to the project selection. Returns a tracked GPU job.",
       "if_match": false,
       "job": true,
       "method": "POST",

@@ -19,6 +19,7 @@ import {
   toast,
 } from "./controls.mjs";
 import { makeImageModelCard } from "./inspector.mjs";
+import { getJson } from "./comfy_api.mjs";
 import { chooseModelValue, wireSearchablePicker } from "./model_pickers.mjs";
 import {
   browserImageProviderLabel,
@@ -27,6 +28,7 @@ import {
   cloneFlowGptBrowserSettings,
   cloneKrea2TwoPassSettings,
   defaultFlowGptBrowserSettings,
+  defaultFluxKleinSettings,
   normalizeFlowGptBrowserProvider,
 } from "./model_settings.mjs";
 
@@ -478,7 +480,25 @@ export function buildImageSettingsPanels({ makeEditImagePromptButton, shell }) {
   krea2TwoPassI2IPanel.append(makeField("I2I creativity", krea2TwoPassCreativity), krea2TwoPassI2IHint, makeField("Creativity value", krea2TwoPassCreativityInput), krea2TwoPassI2IPath, krea2TwoPassI2IDrop, krea2TwoPassI2IActions);
   const fluxKleinPanel = document.createElement("div");
   fluxKleinPanel.style.cssText = "display:none;flex-direction:column;gap:8px;border:1px solid #27272a;border-radius:6px;background:#111113;padding:8px;";
-  const useFluxKlein = makeCheckbox("Build image using Flux/Klein?", false);
+  const h3Sampling = document.createElement("div");
+  h3Sampling.dataset.h3Sampling = "true";
+  h3Sampling.style.cssText = "display:none;grid-template-columns:1fr 1fr;gap:8px;";
+  for (const [key, label, type] of [
+    ["steps", "Steps", "number"], ["cfg", "CFG", "number"],
+    ["sampler_name", "Sampler", "text"], ["scheduler", "Scheduler", "text"],
+    ["denoise", "Denoise", "number"],
+  ]) {
+    const input = makeInput("", type);
+    input.dataset.h3Setting = key;
+    if (type === "number") input.step = key === "denoise" || key === "cfg" ? "0.01" : "1";
+    h3Sampling.append(makeField(label, input));
+  }
+  const h3CanvasNote = document.createElement("div");
+  h3CanvasNote.textContent = "Generates at 16 MP (5472 × 3072). Output width and height control the final resize.";
+  h3CanvasNote.style.gridColumn = "1 / -1";
+  h3Sampling.prepend(h3CanvasNote);
+  fluxKleinPanel.append(h3Sampling);
+  const useFluxKlein = makeCheckbox("Build image using the selected model?", false);
   const fluxIngredientFileInput = document.createElement("input");
   fluxIngredientFileInput.type = "file";
   fluxIngredientFileInput.accept = "image/png,image/jpeg,image/webp";
@@ -495,7 +515,7 @@ export function buildImageSettingsPanels({ makeEditImagePromptButton, shell }) {
   const fluxGlobalIngredientPanel = document.createElement("div");
   fluxGlobalIngredientPanel.style.cssText = "display:none;flex-direction:column;gap:8px;";
   const fluxGlobalIngredientDrop = document.createElement("div");
-  fluxGlobalIngredientDrop.innerHTML = `<b>Global image ingredients</b><br><span>Drop character, face, costume, or style references here to use them in every Flux/Klein scene.</span>`;
+  fluxGlobalIngredientDrop.innerHTML = `<b>Global image ingredients</b><br><span>Drop character, face, costume, or style references here to use them in every scene.</span>`;
   fluxGlobalIngredientDrop.style.cssText = "border:1px dashed #7c3aed;border-radius:6px;background:#12091f;color:#ddd6fe;padding:12px;text-align:center;font-size:12px;line-height:1.45;";
   const fluxGlobalIngredientList = document.createElement("div");
   fluxGlobalIngredientList.style.cssText = "display:flex;flex-direction:column;gap:6px;";
@@ -528,7 +548,7 @@ export function buildImageSettingsPanels({ makeEditImagePromptButton, shell }) {
     nbGlobalIngredientList,
   );
   const fluxIngredientDrop = document.createElement("div");
-  fluxIngredientDrop.innerHTML = `<b>Image ingredients</b><br><span>Drop images here: character, background, props, style references, or anything else Flux/Klein should use.</span>`;
+  fluxIngredientDrop.innerHTML = `<b>Image ingredients</b><br><span>Drop images here: character, background, props, style references, or other visual references.</span>`;
   fluxIngredientDrop.style.cssText = "border:1px dashed #155e75;border-radius:6px;background:#020617;color:#bae6fd;padding:12px;text-align:center;font-size:12px;line-height:1.45;";
   const fluxIngredientList = document.createElement("div");
   fluxIngredientList.style.cssText = "display:flex;flex-direction:column;gap:6px;";
@@ -540,17 +560,17 @@ export function buildImageSettingsPanels({ makeEditImagePromptButton, shell }) {
   const fluxNotes = document.createElement("textarea");
   fluxNotes.placeholder = "Optional pose, camera, wardrobe, lighting, or mood notes...";
   fluxNotes.style.cssText = "width:100%;box-sizing:border-box;min-height:72px;resize:vertical;border:1px solid #3f3f46;border-radius:6px;background:#18181b;color:#fafafa;padding:9px;font-size:12px;line-height:1.45;";
-  const fluxUseTextOnlyGemmaPrompt = makeCheckbox("Use text-only LLM for Flux prompts", false);
-  const fluxUseDirectorNotes = makeCheckbox("Use Director Notes in Flux prompt", false);
+  const fluxUseTextOnlyGemmaPrompt = makeCheckbox("Use text-only LLM for image prompts", false);
+  const fluxUseDirectorNotes = makeCheckbox("Use Director Notes in image prompt", false);
   const fluxGemmaModelSelect = makeSelect([""], "");
   const fluxMmprojSelect = makeSelect([""], "");
   const fluxPrompt = document.createElement("textarea");
-  fluxPrompt.placeholder = "Flux/Klein prompt...";
+  fluxPrompt.placeholder = "Image edit prompt...";
   fluxPrompt.style.cssText = fluxNotes.style.cssText;
   const fluxUnetPicker = makeSearchableLoraPicker("flux\\flux-2-klein-4b-fp8.safetensors");
   const fluxClipPicker = makeSearchableLoraPicker("qwen_3_4b.safetensors");
   const fluxVaePicker = makeSearchableLoraPicker("flux\\flux2-vae.safetensors");
-  const fluxUseLora = makeCheckbox("Use Flux/Klein LoRAs?", false);
+  const fluxUseLora = makeCheckbox("Use image model LoRAs?", false);
   const fluxLoraPanel = document.createElement("div");
   fluxLoraPanel.style.cssText = "display:none;flex-direction:column;gap:8px;";
   const fluxLoraCount = makeInput("0", "number");
@@ -576,10 +596,10 @@ export function buildImageSettingsPanels({ makeEditImagePromptButton, shell }) {
   const fluxGrid = document.createElement("div");
   fluxGrid.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:8px;";
   fluxGrid.append(makeField("Width", fluxWidth), makeField("Height", fluxHeight), makeField("Seed", fluxSeed));
-  const createFluxPromptButton = makeButton("Gemma Flux Prompt", "primary");
-  const editFluxKleinT2IInstructionsButton = makeButton("Edit Flux/Klein T2I Instructions");
+  const createFluxPromptButton = makeButton("Create Image Prompt", "primary");
+  const editFluxKleinT2IInstructionsButton = makeButton("Edit Image Prompt Instructions");
   const editFluxPromptButton = makeEditImagePromptButton();
-  const previewFluxButton = makeButton("Create with Flux/Klein", "primary");
+  const previewFluxButton = makeButton("Create Image", "primary");
   const sendFluxPromptToEnhanceButton = makeMiniButton("Send to Enhance");
   const nbImagePanel = document.createElement("div");
   nbImagePanel.style.cssText = "display:none;flex-direction:column;gap:8px;border:1px solid #27272a;border-radius:6px;background:#111113;padding:8px;";
@@ -954,7 +974,9 @@ export function buildImageModeCards({
   const loadCustomImageButton = makeImageModelCard("+ Custom", "custom_image");
   loadCustomImageButton.title = "Load a custom image for the selected scene";
   const imageModeActions = [zImageCard, fluxKleinCard, nbImageCard, ernieImageCard, krea2TwoPassCard, flowGptCard, zEnhanceCard, loadCustomImageButton];
-  const imageModelSelect = makeSelect(imageModeActions.map((card) => ({ value: card.dataset.model, label: card.textContent })), "zimage");
+  const imageModeOptions = imageModeActions.map((card) => ({ value: card.dataset.model, label: card.textContent }));
+  imageModeOptions.splice(2, 0, { value: "minimax_h3_image", label: "MiniMax H3 Image" });
+  const imageModelSelect = makeSelect(imageModeOptions, "zimage");
   imageModelSelect.setAttribute("aria-label", "Image mode");
   imageModelSelect.style.width = "100%";
   imageModelSelect.style.minWidth = "0";
@@ -1455,6 +1477,7 @@ export function createImagePanels({
     pushHistory();
     const count = Math.max(0, Math.min(4, Number(fluxLoraCount.value || 0)));
     const current = activeFluxKleinSettings() || {};
+    const useH3 = current.image_edit_model === "minimax_h3_image";
     const segment = activeSegment();
     if (segment) {
       if (!Array.isArray(segment.flux_image_ingredients)) segment.flux_image_ingredients = [];
@@ -1463,13 +1486,19 @@ export function createImagePanels({
       segment.t2i_prompt = segment.flux_prompt;
     }
     const settings = {
+      ...current,
+      image_edit_model: current.image_edit_model || "flux_klein",
+      ...(useH3 ? Object.fromEntries([...fluxKleinPanel.querySelectorAll("[data-h3-setting]")]
+        .filter((input) => input.value !== "")
+        .map((input) => [input.dataset.h3Setting, input.type === "number" ? Number(input.value) : input.value])) : {}),
       enabled: Boolean(useFluxKlein.input.checked),
       image_model_mode: state.imageModelMode || current.image_model_mode || (useFluxKlein.input.checked ? "flux_klein" : "zimage"),
       unet_name: fluxUnetPicker.input.value || "",
       clip_name: fluxClipPicker.input.value || "",
       vae_name: fluxVaePicker.input.value || "",
-      width: Number(fluxWidth.value || 1024),
-      height: Number(fluxHeight.value || 576),
+      width: useH3 ? Number(current.width || 5472) : Number(fluxWidth.value || 1024),
+      height: useH3 ? Number(current.height || 3072) : Number(fluxHeight.value || 576),
+      ...(useH3 ? { output_width: Number(fluxWidth.value || 1920), output_height: Number(fluxHeight.value || 1080) } : {}),
       seed: Number(fluxSeed.value || 100),
       use_text_only_gemma_prompt: Boolean(fluxUseTextOnlyGemmaPrompt.input.checked),
       use_director_notes: Boolean(fluxUseDirectorNotes.input.checked),
@@ -1477,7 +1506,7 @@ export function createImagePanels({
       lora_count: count,
       loras: fluxLoraSlots.map((slot) => ({
         name: slot.picker.input.value || "[none]",
-        strength: Number(slot.strength.value || 1),
+        strength: Number(slot.strength.value === "" ? 1 : slot.strength.value),
       })),
       image_trigger_phrase: fluxImageTriggerInput.value || "",
     };
@@ -1503,6 +1532,40 @@ export function createImagePanels({
       prompt: segment?.flux_prompt || "",
       reference_context: fluxReferenceContextForSegment(segment),
     };
+  }
+
+  const selectExistingImageMode = imageModelSelect.onchange;
+  imageModelSelect.onchange = async () => {
+    const nextEngine = imageModelSelect.value;
+    if (!["flux_klein", "minimax_h3_image"].includes(nextEngine)) {
+      selectExistingImageMode();
+      return;
+    }
+    const current = activeFluxKleinSettings() || {};
+    const previousEngine = current.image_edit_model || "flux_klein";
+    imageModelSelect.disabled = true;
+    try {
+      if (nextEngine !== previousEngine) {
+        const { image_edit_presets: saved = {}, ...snapshot } = current;
+        const presets = { ...saved, [previousEngine]: snapshot };
+        const defaults = nextEngine === "minimax_h3_image" && !presets[nextEngine]
+          ? (await getJson("/vrgdg/workflow_runner/h3_image_defaults")).settings : defaultFluxKleinSettings();
+        const next = { ...(presets[nextEngine] || defaults), image_edit_model: nextEngine, image_edit_presets: presets };
+        pushHistory();
+        const segment = activeSegment();
+        if (segment?.use_scene_flux_klein_settings || hasMultiSceneBatchSelection()) {
+          if (segment) { segment.use_scene_flux_klein_settings = true; segment.flux_klein_settings = next; }
+        } else state.fluxKleinSettings = next;
+        applyImageSettingsToMultiSelection("flux_klein", next);
+      }
+      fluxKleinCard.click();
+    } catch (error) {
+      syncFluxKleinPanel();
+      toast(String(error?.message || error), true);
+    } finally { imageModelSelect.disabled = false; }
+  };
+  for (const input of fluxKleinPanel.querySelectorAll("[data-h3-setting]")) {
+    input.addEventListener("change", saveFluxKleinSettingsFromPanel);
   }
 
   function saveNBImageSettingsFromPanel() {
@@ -1766,8 +1829,9 @@ export function createImagePanels({
     useSceneFluxKleinSettings.input.checked = Boolean(segment?.use_scene_flux_klein_settings);
     fluxImageTriggerInput.value = settings.image_trigger_phrase || "";
     const mode = state.imageModelMode || settings.image_model_mode || "zimage";
-    imageModelSelect.value = mode;
-    imageModelSelect.dataset.activeMode = mode;
+    const selectedMode = mode === "flux_klein" && settings.image_edit_model === "minimax_h3_image" ? "minimax_h3_image" : mode;
+    imageModelSelect.value = selectedMode;
+    imageModelSelect.dataset.activeMode = selectedMode;
     state.imageModelMode = mode;
     settings.image_model_mode = mode;
     settings.enabled = mode === "flux_klein";
@@ -1802,20 +1866,28 @@ export function createImagePanels({
     renderNBIngredientList(segment);
     fluxNotes.value = segment?.flux_notes || "";
     fluxPrompt.value = segment?.t2i_prompt || segment?.flux_prompt || "";
-    fluxUnetPicker.input.value = chooseModelValue(
+    const useH3 = settings.image_edit_model === "minimax_h3_image";
+    const imageModelLabel = useH3 ? "H3 Image" : "Flux/Klein";
+    useSceneFluxKleinSettings.wrapper.lastChild.textContent = `Use custom ${imageModelLabel} settings for this scene`;
+    fluxUseLora.wrapper.lastChild.textContent = `Use ${imageModelLabel} LoRAs`;
+    fluxKleinPanel.querySelector("[data-h3-sampling]").style.display = useH3 ? "grid" : "none";
+    for (const input of fluxKleinPanel.querySelectorAll("[data-h3-setting]")) input.value = settings[input.dataset.h3Setting] ?? "";
+    fluxUnetPicker.input.value = useH3 ? settings.unet_name : chooseModelValue(
       fluxUnetPicker.options || [],
       settings.unet_name || "flux\\flux-2-klein-4b-fp8.safetensors",
       ["flux\\flux-2-klein-4b-fp8.safetensors", "flux-2-klein-4b-fp8.safetensors"],
     ) || settings.unet_name || "";
     fluxClipPicker.input.value = settings.clip_name || "qwen_3_4b.safetensors";
-    fluxVaePicker.input.value = chooseModelValue(
+    fluxVaePicker.input.value = useH3 ? settings.vae_name : chooseModelValue(
       fluxVaePicker.options || [],
       settings.vae_name || "flux\\flux2-vae.safetensors",
       ["flux\\flux2-vae.safetensors", "flux2-vae.safetensors"],
     ) || settings.vae_name || "";
-    fluxWidth.value = settings.width || 1024;
-    fluxHeight.value = settings.height || 576;
-    fluxSeed.value = settings.seed || 100;
+    fluxWidth.value = useH3 ? (settings.output_width || 1920) : (settings.width || 1024);
+    fluxHeight.value = useH3 ? (settings.output_height || 1080) : (settings.height || 576);
+    fluxWidth.parentElement.querySelector("span").textContent = useH3 ? "Output width" : "Width";
+    fluxHeight.parentElement.querySelector("span").textContent = useH3 ? "Output height" : "Height";
+    fluxSeed.value = settings.seed ?? 100;
     fluxUseTextOnlyGemmaPrompt.input.checked = Boolean(settings.use_text_only_gemma_prompt);
     fluxUseDirectorNotes.input.checked = Boolean(settings.use_director_notes);
     fluxUseLora.input.checked = Boolean(settings.use_loras);

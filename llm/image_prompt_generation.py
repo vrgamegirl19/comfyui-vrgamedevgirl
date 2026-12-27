@@ -14,7 +14,7 @@ from ..builder.paths import _read_text_file, _resolve_existing_file
 from .output_checks import _balance_location_map_by_usage, _clean_location_card, _clean_location_context_text, _extract_json_object_from_text, _fallback_location_map_by_overlap, _location_usage_counts_from_payload, _looks_like_gemma_repeat_failure, _normalize_location_name, _parse_location_ideas_flexible, _parse_location_lines, _parse_scene_location_number_map, _parse_subject_lines, _valid_location_card, _validate_builder_gemma_prompt, _validate_reference_description
 from ..builder.media import _combine_flux_ingredient_images, _combine_story_reference_batch, _image_from_prompt_payload
 from ..builder.project import _load_scene_notes_json
-from .builder_instructions import _effective_builder_instruction
+from .builder_instructions import _effective_builder_instruction, _MINIMAX_H3_IMAGE_INSTRUCTIONS
 from .builder_runner import _EXTERNAL_LLM_RUNNERS, _builder_local_llm, _builder_local_mmproj_file, _builder_local_model_file, _clean_lm_studio_plain_text, _clear_comfy_model_memory, _llm_runner_from_payload, _repair_and_validate_builder_gemma_prompt, _resolve_mmproj_dropdown_path, _run_builder_text_llm, _runner_output_token_limit, _try_run_remote_vision
 
 
@@ -220,6 +220,9 @@ def _generate_builder_t2i_prompt(payload):
     if has_ref_image:
         prompt = _VISUAL_T2I_INSTRUCTIONS
         prompt += f"\n\nUser notes:\n{user_notes or 'Use the reference image as the guide.'}"
+    elif builder_instruction_key == "minimax_h3_image_t2i":
+        base_instructions = _effective_builder_instruction(payload, builder_instruction_key, _MINIMAX_H3_IMAGE_INSTRUCTIONS)
+        prompt = f"{base_instructions}\n\nUser notes:\n{user_notes}"
     elif prompt_mode == "flux_klein":
         subject_description = str(reference_context.get("subject_description", "") or "").strip()
         location_name = str(reference_context.get("location_name", "") or "").strip()
@@ -335,10 +338,11 @@ def _generate_builder_t2i_prompt(payload):
                 top_p=top_p,
                 max_new_tokens=max_new_tokens,
                 label="Gemma",
+                preserve_paragraphs=builder_instruction_key == "minimax_h3_image_t2i",
             )
-        text = _clean_visual_gemma_text(text)
+        text = _clean_visual_gemma_text(text, preserve_paragraphs=builder_instruction_key == "minimax_h3_image_t2i")
         text = extract_prompt_text_from_gemma_output(text, payload.get("scene_number"))
-        label = "Flux/Klein" if prompt_mode == "flux_klein" else "NanoBanana" if prompt_mode == "nano_banana" else "Flow/GPT" if prompt_mode == "flow_gpt" else "T2I"
+        label = "H3 Image" if builder_instruction_key == "minimax_h3_image_t2i" else "Flux/Klein" if prompt_mode == "flux_klein" else "NanoBanana" if prompt_mode == "nano_banana" else "Flow/GPT" if prompt_mode == "flow_gpt" else "T2I"
         text = _repair_and_validate_builder_gemma_prompt(payload, text, label)
         return {
             "prompt": text,
@@ -412,7 +416,12 @@ def _edit_builder_image_prompt(payload):
     if model_file:
         payload = dict(payload)
         payload["model_file"] = model_file
+    use_h3_image = payload.get("image_edit_model") == "minimax_h3_image" or payload.get("prompt_mode") == "minimax_h3_image"
+    if use_h3_image:
+        payload = {**payload, "prompt_mode": "minimax_h3_image"}
     instruction = _image_prompt_edit_instructions(payload)
+    if use_h3_image:
+        instruction = _effective_builder_instruction(payload, "minimax_h3_image_t2i", _MINIMAX_H3_IMAGE_INSTRUCTIONS) + "\n\n" + instruction
     image = None
     if use_vision_reference:
         if ref_image_data:
@@ -481,8 +490,9 @@ def _edit_builder_image_prompt(payload):
                 top_p=top_p,
                 max_new_tokens=max_new_tokens,
                 label="image prompt edit",
+                preserve_paragraphs=use_h3_image,
             )
-        text = _clean_visual_gemma_text(text)
+        text = _clean_visual_gemma_text(text, preserve_paragraphs=use_h3_image)
         text = extract_prompt_text_from_gemma_output(text, payload.get("scene_number"))
         text = _repair_and_validate_builder_gemma_prompt(payload, text, str(payload.get("mode_label") or "Image"))
         text = _ensure_reference_opening_for_image_edit(text, payload)
@@ -755,7 +765,10 @@ def _generate_flux_klein_prompt(payload):
         if not isinstance(item, dict):
             continue
         images.append(_image_from_prompt_payload(item.get("path", ""), item.get("data", ""), f"Image ingredient {index}"))
-    combined_image = _combine_flux_ingredient_images(images)
+    use_h3_image = payload.get("image_edit_model") == "minimax_h3_image"
+    if use_h3_image and len(images) > 8:
+        raise ValueError("H3 Image supports up to 8 reference images.")
+    prompt_images = images if use_h3_image else [_combine_flux_ingredient_images(images)]
     reference_rules = []
     if has_subject_reference:
         subject_line = "Use the subject reference for the main subject identity, face/body details, outfit, and visible character consistency."
@@ -775,7 +788,10 @@ def _generate_flux_klein_prompt(payload):
             + "\n".join(f"- {rule}" for rule in reference_rules)
             + "\n- Use the user's notes/concept for action, pose, mood, lighting, story beat, and details after respecting the reference priorities.\n"
         )
-    base_instructions = _effective_builder_instruction(payload, builder_instruction_key, _FLUX_KLEIN_T2I_INSTRUCTIONS)
+    if use_h3_image:
+        builder_instruction_key = "minimax_h3_image_t2i"
+    base_instructions = _effective_builder_instruction(payload, builder_instruction_key,
+        _MINIMAX_H3_IMAGE_INSTRUCTIONS if use_h3_image else _FLUX_KLEIN_T2I_INSTRUCTIONS)
     instruction = (
         f"{base_instructions}\n\n"
         "The image input contains the available reference images/visual ingredients. These may include a character, background, props, style references, or other visual ingredients.\n"
@@ -789,15 +805,13 @@ def _generate_flux_klein_prompt(payload):
     model_path = llm._resolve_dropdown_path(model_file, llm.MISSING_MODEL_OPTION) if llm else str(payload.get("lmstudio_model") or "").strip()
     mmproj_file = _builder_local_mmproj_file(payload, mmproj_file)
     mmproj_path = _resolve_mmproj_dropdown_path(llm, mmproj_file) if llm else ""
-    # Flux/Klein only needs one short prompt, and vision GGUF context is expensive.
-    # Keep this lower than the broader Gemma prompt tools to reduce crash risk.
-    n_ctx = int(payload.get("n_ctx") or 2048)
+    n_ctx = int(payload.get("n_ctx") or (8192 if use_h3_image else 2048))
     n_gpu_layers = int(payload.get("n_gpu_layers") or 99)
     n_threads = int(payload.get("n_threads") or 8)
     chat_format = str(payload.get("chat_format", "") or "").strip()
     temperature = float(payload.get("temperature") or 0.25)
     top_p = float(payload.get("top_p") or 0.95)
-    max_new_tokens = _runner_output_token_limit(payload, int(payload.get("max_new_tokens") or 350))
+    max_new_tokens = _runner_output_token_limit(payload, int(payload.get("max_new_tokens") or (1600 if use_h3_image else 350)))
     seed = payload.get("seed")
     clear_before_load = bool(payload.get("clear_before_load", True))
     unload_after = bool(payload.get("unload_after", True))
@@ -810,7 +824,7 @@ def _generate_flux_klein_prompt(payload):
             text, run_info = _try_run_remote_vision(
                 payload,
                 instruction,
-                [combined_image],
+                prompt_images,
                 temperature=temperature,
                 top_p=top_p,
                 max_new_tokens=max_new_tokens,
@@ -827,15 +841,15 @@ def _generate_flux_klein_prompt(payload):
             )
             text = llm._run_gguf_vision_pipeline(
                 model=model,
-                pil_images=[combined_image],
+                pil_images=prompt_images,
                 instruction_text=instruction,
                 temperature=temperature,
                 top_p=top_p,
                 max_new_tokens=max_new_tokens,
                 seed=int(seed) if seed is not None else None,
             )
-        text = _clean_visual_gemma_text(text)
-        text = _repair_and_validate_builder_gemma_prompt(payload, text, "Flux/Klein")
+        text = _clean_visual_gemma_text(text, preserve_paragraphs=use_h3_image)
+        text = _repair_and_validate_builder_gemma_prompt(payload, text, "H3 Image" if use_h3_image else "Flux/Klein")
         return {"prompt": text, "used_model": run_info.get("used_model", model_path) if text_runner in _EXTERNAL_LLM_RUNNERS else model_path, "used_mmproj": mmproj_path, "runner": "llm_api_vision" if text_runner == "llm_api" else "own_server_vision" if text_runner == "own_server" else "lm_studio_vision" if text_runner == "lm_studio" else "builtin", "unloaded": False if text_runner in _EXTERNAL_LLM_RUNNERS else unload_after}
     finally:
         if llm and unload_after:
@@ -1948,9 +1962,25 @@ def _generate_reference_image_prompt(payload):
             f"Optional global style/theme:\n{style_theme or '(none)'}"
         )
 
+    use_h3_image = payload.get("image_edit_model") == "minimax_h3_image"
+    if use_h3_image:
+        purpose = (
+            "Create a three-panel studio character reference sheet showing ONE person consistently across all three panels. "
+            "Left: extreme close-up face-only portrait, top of hair to below chin. Center: head-to-waist portrait. "
+            "Right: complete head-to-shoes standing view. Preserve face, hair, body proportions and outfit across all panels. "
+            "Use clear even studio lighting and a neutral background, with no text labels."
+            if reference_type == "subject" else
+            "Create a reusable environment reference showing the location's spatial layout, architecture, materials, objects, "
+            "lighting and atmosphere. Exclude characters. Ignore any character-sheet studio background or panel layout in the source description."
+        )
+        instruction = (
+            _effective_builder_instruction(payload, "minimax_h3_image_t2i", _MINIMAX_H3_IMAGE_INSTRUCTIONS)
+            + f"\n\nReference creation task:\n{purpose}\nUse the four H3 Image sections. There are no attached source images; do not invent <Picture N> labels."
+            + f"\n\nSource description:\n{source_text}\n\nVisual style/theme:\n{style_theme or '(none)'}"
+        )
     temperature = float(payload.get("temperature") or 0.25)
     top_p = float(payload.get("top_p") or 0.8)
-    max_new_tokens = _runner_output_token_limit(payload, int(payload.get("max_new_tokens") or 900))
+    max_new_tokens = _runner_output_token_limit(payload, int(payload.get("max_new_tokens") or (1600 if use_h3_image else 900)))
 
     text, run_info = _run_builder_text_llm(
         payload,
@@ -1959,8 +1989,9 @@ def _generate_reference_image_prompt(payload):
         top_p=top_p,
         max_new_tokens=max_new_tokens,
         label="Gemma",
+        preserve_paragraphs=use_h3_image,
     )
-    text = _clean_visual_gemma_text(text)
+    text = _clean_visual_gemma_text(text, preserve_paragraphs=use_h3_image)
     _validate_builder_gemma_prompt(text, f"Flux/Klein {reference_type} reference")
     return {
         "prompt": text,

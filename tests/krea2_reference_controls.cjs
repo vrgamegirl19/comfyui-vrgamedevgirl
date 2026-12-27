@@ -15,7 +15,7 @@ for (const batch of [false, true]) {
     });
     vm.runInContext(`${functionSource(generation, 'referenceEngineCards')}; globalThis.cards = referenceEngineCards;`, context);
     const settings = { first_pass_width: 768, width: 1536 };
-    const controls = { readKrea2: () => settings };
+    const controls = { h3: { panel: new Element() }, readKrea2: () => settings };
     for (const key of ['zModel', 'zClip', 'zVae', 'kreaModel', 'kreaClip', 'kreaVae', 'mossModel', 'mossClip', 'mossVae', 'mossLora']) controls[key] = { wrapper: new Element() };
     const card = context.cards(controls, { batch }).find(item => item.key === 'krea2');
     assert.equal(card.heading, 'Krea 2');
