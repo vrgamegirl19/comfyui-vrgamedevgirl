@@ -1,0 +1,220 @@
+{
+  "29": {
+    "inputs": {
+      "unet_name": "minimax_h3_image_pruned_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model"
+    }
+  },
+  "30": {
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "type": "minimax",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Load CLIP"
+    }
+  },
+  "31": {
+    "inputs": {
+      "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE"
+    }
+  },
+  "32": {
+    "inputs": {
+      "prompt": "",
+      "width": [
+        "64",
+        0
+      ],
+      "height": [
+        "65",
+        0
+      ],
+      "clip": [
+        "30",
+        0
+      ],
+      "vae": [
+        "31",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3ImageConditioning",
+    "_meta": {
+      "title": "MiniMax H3 Image Conditioning"
+    }
+  },
+  "33": {
+    "inputs": {
+      "conditioning": [
+        "32",
+        0
+      ]
+    },
+    "class_type": "ConditioningZeroOut",
+    "_meta": {
+      "title": "Conditioning Zero Out"
+    }
+  },
+  "38": {
+    "inputs": {
+      "seed": 1218000,
+      "steps": 8,
+      "cfg": 1,
+      "sampler_name": "euler",
+      "scheduler": "beta",
+      "denoise": 1,
+      "model": [
+        "80",
+        0
+      ],
+      "positive": [
+        "32",
+        0
+      ],
+      "negative": [
+        "33",
+        0
+      ],
+      "latent_image": [
+        "32",
+        1
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler"
+    }
+  },
+  "64": {
+    "inputs": {
+      "value": 5472
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "Int"
+    }
+  },
+  "65": {
+    "inputs": {
+      "value": 3072
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "Int"
+    }
+  },
+  "66": {
+    "inputs": {
+      "width": 1920,
+      "height": 1080,
+      "upscale_method": "nvidia_rtx_vsr",
+      "keep_proportion": "crop",
+      "pad_color": "0, 0, 0",
+      "crop_position": "center",
+      "divisible_by": 2,
+      "device": "cpu",
+      "image": [
+        "76",
+        0
+      ]
+    },
+    "class_type": "ImageResizeKJv2",
+    "_meta": {
+      "title": "Resize Image v2"
+    }
+  },
+  "76": {
+    "inputs": {
+      "samples": [
+        "38",
+        0
+      ],
+      "vae": [
+        "31",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "79": {
+    "inputs": {
+      "images": [
+        "66",
+        0
+      ]
+    },
+    "class_type": "PreviewImage",
+    "_meta": {
+      "title": "Preview Image"
+    }
+  },
+  "80": {
+    "class_type": "VRGDG_OptionalMultiLoraModelOnly",
+    "inputs": {
+      "model": [
+        "29",
+        0
+      ],
+      "use_custom_loras": false,
+      "lora_count": 0,
+      "lora_1": "[none]",
+      "strength_1": 0.3,
+      "lora_2": "[none]",
+      "strength_2": 1.0,
+      "lora_3": "[none]",
+      "strength_3": 1.0,
+      "lora_4": "[none]",
+      "strength_4": 1.0,
+      "lora_5": "[none]",
+      "strength_5": 1.0,
+      "lora_6": "[none]",
+      "strength_6": 1.0,
+      "lora_7": "[none]",
+      "strength_7": 1.0,
+      "lora_8": "[none]",
+      "strength_8": 1.0,
+      "lora_9": "[none]",
+      "strength_9": 1.0,
+      "lora_10": "[none]",
+      "strength_10": 1.0,
+      "lora_11": "[none]",
+      "strength_11": 1.0,
+      "lora_12": "[none]",
+      "strength_12": 1.0,
+      "lora_13": "[none]",
+      "strength_13": 1.0,
+      "lora_14": "[none]",
+      "strength_14": 1.0,
+      "lora_15": "[none]",
+      "strength_15": 1.0,
+      "lora_16": "[none]",
+      "strength_16": 1.0,
+      "lora_17": "[none]",
+      "strength_17": 1.0,
+      "lora_18": "[none]",
+      "strength_18": 1.0,
+      "lora_19": "[none]",
+      "strength_19": 1.0,
+      "lora_20": "[none]",
+      "strength_20": 1.0,
+      "ltx_two_pass_mode": false
+    },
+    "_meta": {
+      "title": "Selectable H3 Image LoRAs"
+    }
+  }
+}

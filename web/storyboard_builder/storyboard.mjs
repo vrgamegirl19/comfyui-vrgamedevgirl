@@ -165,6 +165,7 @@ export function openStoryboardBuilder(payload = {}) {
     videoPromptType: payloadVideoPromptType,
     miniMaxH3Mode: payloadMiniMaxH3Mode,
     imageMode: String(payload.imageMode || payload.image_mode || "zimage").trim() || "zimage",
+    imagePromptModes: payload.imagePromptModes || {},
     imageModeLabel: String(payload.imageModeLabel || payload.image_mode_label || "").trim(),
     renderedSceneCount: Number(payload.renderedSceneCount || 0),
   };

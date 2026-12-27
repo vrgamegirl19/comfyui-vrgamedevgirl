@@ -24,7 +24,12 @@ from .prompts.story_mode import (
 from .prompts.storyboard import SCENE_BEAT_RULES_TEMPLATE
 
 
+with open(os.path.join(os.path.dirname(__file__), "prompts", "minimax_h3_image.txt"), encoding="utf-8") as _h3_image_instructions_file:
+    _MINIMAX_H3_IMAGE_INSTRUCTIONS = _h3_image_instructions_file.read()
+
+
 _BUILDER_INSTRUCTION_DEFAULTS = {
+    "minimax_h3_image_t2i": _MINIMAX_H3_IMAGE_INSTRUCTIONS,
     "seedance25_prompt_conversion": SEEDANCE_CONVERSION_INSTRUCTIONS,
     "elevenlabs_dialogue": ELEVENLABS_DIALOGUE_INSTRUCTIONS,
     "flux_klein_t2i": _FLUX_KLEIN_T2I_INSTRUCTIONS,
@@ -93,6 +98,7 @@ for _minimax_mode, _instructions in MINIMAX_H3_SHORT_FILM_CUSTOM_INSTRUCTIONS_BY
 
 
 _BUILDER_INSTRUCTION_LABELS = {
+    "minimax_h3_image_t2i": "MiniMax H3 Image Edit",
     "seedance25_prompt_conversion": "Seedance 2.5 Format-Only Conversion",
     "elevenlabs_dialogue": "ElevenLabs Dialogue",
     "flux_klein_t2i": "Flux/Klein Text to Image",

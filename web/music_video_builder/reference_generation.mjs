@@ -1,6 +1,6 @@
 import { buildBrowserImagePrompt } from "../VRGDG_BrowserImageBridge.js";
 import { getJson, postJson, queueWorkflowPrompt, waitForImages } from "./comfy_api.mjs";
-import { llmText, makeButton, makeField, makeInput, makeSearchableLoraPicker, makeSelect, toast } from "./controls.mjs";
+import { llmText, makeButton, makeCheckbox, makeField, makeInput, makeSearchableLoraPicker, makeSelect, toast } from "./controls.mjs";
 import { showGemmaBatchFailures } from "./dialogs.mjs";
 import { hasReferenceImage } from "./llm_runner.mjs";
 import { chooseModelValue, wireSearchablePicker } from "./model_pickers.mjs";
@@ -55,6 +55,20 @@ function zimageReferencePayload(prompt, settings) {
 
 // MOSS-Image's saved settings, presets and request live in moss_settings.mjs, which the MOSS-Image tab of Models > Select models and the
 // Thumbnail dialog use too.
+
+export function h3ReferencePayload(prompt, settings = {}) {
+  const count = settings.use_loras ? Math.max(0, Math.min(4, Math.trunc(Number(settings.lora_count) || 0))) : 0;
+  return {
+    ...settings,
+    prompt: String(prompt || "").trim(),
+    width: 5472,
+    height: 3072,
+    image_ingredients: [],
+    use_custom_loras: count > 0,
+    lora_count: count,
+    loras: (settings.loras || []).slice(0, count),
+  };
+}
 
 function referenceGeneratorPickerOptions(options = [], defaults = []) {
   const merged = [...(Array.isArray(defaults) ? defaults : [defaults]), ...(options || [])];
@@ -124,6 +138,89 @@ export function createReferenceGeneration({
   function rememberKrea2ReferenceSettings(settings = {}) {
     state.referenceKrea2Settings = cloneKrea2ReferenceSettings(settings);
     return state.referenceKrea2Settings;
+  }
+
+  function buildH3ReferenceControls() {
+    const storageKey = "vrgdg_h3_image_reference_settings";
+    const panel = document.createElement("div");
+    panel.style.cssText = "display:flex;flex-direction:column;gap:8px;";
+    const status = document.createElement("div");
+    status.textContent = "Loading H3 Image settings...";
+    const model = makeSearchableLoraPicker("");
+    const clip = makeSearchableLoraPicker("");
+    const vae = makeSearchableLoraPicker("");
+    const width = makeInput("1920", "number");
+    const height = makeInput("1080", "number");
+    const seed = makeInput("0", "number");
+    const seedMode = makeSelect(["random", "fixed"], "random");
+    const useLoras = makeCheckbox("Use H3 Image LoRAs", false);
+    const count = makeInput("0", "number");
+    count.min = "0"; count.max = "4";
+    const slots = [];
+    const loraPanel = document.createElement("div");
+    loraPanel.style.cssText = "display:flex;flex-direction:column;gap:8px;";
+    loraPanel.append(makeField("LoRA count", count));
+    for (let i = 0; i < 4; i++) {
+      const picker = makeSearchableLoraPicker("[none]");
+      wireSearchablePicker(picker);
+      const strength = makeInput("1", "number");
+      strength.step = "0.01";
+      const row = document.createElement("div");
+      row.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr) 84px;gap:8px;";
+      row.append(makeField(`LoRA ${i + 1}`, picker.wrapper), makeField("Strength", strength));
+      slots.push({picker, strength, row});
+      loraPanel.append(row);
+    }
+    const syncLoras = () => {
+      loraPanel.style.display = useLoras.input.checked ? "flex" : "none";
+      slots.forEach((slot, i) => { slot.row.style.display = i < Number(count.value) ? "grid" : "none"; });
+    };
+    useLoras.input.addEventListener("change", syncLoras);
+    count.addEventListener("input", syncLoras);
+    panel.append(status, makeField("Diffusion model", model.wrapper), makeField("Text encoder", clip.wrapper),
+      makeField("Image VAE", vae.wrapper), makeField("Output width", width), makeField("Output height", height),
+      makeField("Seed", seed), makeField("Seed mode", seedMode), useLoras.wrapper, loraPanel);
+    const inputs = [model.input, clip.input, vae.input, width, height, seed, seedMode, useLoras.input, count,
+      ...slots.flatMap(slot => [slot.picker.input, slot.strength])];
+    inputs.forEach(input => { input.disabled = true; });
+    let defaults = null;
+    const ready = getJson("/vrgdg/workflow_runner/h3_image_defaults").then(data => {
+      let saved = {};
+      try { saved = JSON.parse(window.localStorage.getItem(storageKey) || "{}"); } catch (_error) { /* Use workflow defaults. */ }
+      defaults = {...data.settings, ...(saved && typeof saved === "object" ? saved : {})};
+      setReferenceGeneratorOptions(model, zUnetPicker.options || [], defaults.unet_name);
+      setReferenceGeneratorOptions(clip, zClipPicker.options || [], defaults.clip_name);
+      setReferenceGeneratorOptions(vae, zVaePicker.options || [], defaults.vae_name);
+      model.input.value = defaults.unet_name; clip.input.value = defaults.clip_name; vae.input.value = defaults.vae_name;
+      width.value = defaults.output_width || 1920; height.value = defaults.output_height || 1080;
+      seed.value = defaults.seed ?? 0; seedMode.value = defaults.seed_mode || "random";
+      useLoras.input.checked = Boolean(defaults.use_loras); count.value = defaults.lora_count || 0;
+      slots.forEach((slot, i) => {
+        const config = defaults.loras?.[i] || {};
+        slot.picker.input.value = config.name || "[none]"; slot.strength.value = config.strength ?? 1;
+      });
+      inputs.forEach(input => { input.disabled = false; });
+      syncLoras();
+      status.textContent = "Generates at 16 MP (5472 × 3072). Output size controls the final resize.";
+    }).catch(error => { status.textContent = `H3 Image settings unavailable: ${error?.message || error}`; });
+    getJson("/vrgdg/workflow_runner/lora_list").then(data => {
+      const options = referenceGeneratorPickerOptions(data.loras, "[none]");
+      slots.forEach(slot => { slot.picker.options = options; });
+    }).catch(() => null);
+    return {
+      panel,
+      read: async () => {
+        await ready;
+        if (!defaults) throw new Error(status.textContent);
+        const settings = {...defaults, unet_name: model.input.value.trim(), clip_name: clip.input.value.trim(),
+          vae_name: vae.input.value.trim(), output_width: Number(width.value), output_height: Number(height.value),
+          seed: Number(seed.value), seed_mode: seedMode.value, use_loras: useLoras.input.checked,
+          lora_count: Math.max(0, Math.min(4, Math.trunc(Number(count.value) || 0))),
+          loras: slots.map(slot => ({name: slot.picker.input.value || "[none]", strength: Number(slot.strength.value === "" ? 1 : slot.strength.value)}))};
+        try { window.localStorage.setItem(storageKey, JSON.stringify(settings)); } catch (_error) { /* Per-viewer convenience only. */ }
+        return settings;
+      },
+    };
   }
 
   function buildReferenceGeneratorControls() {
@@ -236,6 +333,7 @@ export function createReferenceGeneration({
     return {
       zModel, zClip, zVae, kreaModel, kreaClip, kreaVae, seed, seedMode, firstWidth, firstHeight, width, height, readZImage, readKrea2,
       mossModel, mossClip, mossVae, mossLora, mossPreset, mossSteps, mossCfg, mossWidth, mossHeight, mossSeed, mossSeedMode, readMoss,
+      h3: buildH3ReferenceControls(),
     };
   }
 
@@ -292,6 +390,11 @@ export function createReferenceGeneration({
         settings: () => ({ moss: c.readMoss() }),
       },
       {
+        key: "minimax_h3_image", heading: "H3 Image", tagline: "Local H3 Image at 16 MP, with selectable LoRAs and output size.", actionLabel: `Use H3 Image${all}`,
+        body: [c.h3.panel],
+        settings: async () => ({h3: await c.h3.read()}),
+      },
+      {
         key: "flow_gpt", heading: "Flow / GPT", tagline: "Browser AI. Uses the provider and login from the Browser AI image panel.", actionLabel: `Use Flow/GPT${all}`,
         body: [help("Flow needs its browser profile and manual aspect setup. GPT Image appends the selected aspect ratio. Meta AI uses the meta.ai profile and login.")],
         settings: () => ({}),
@@ -333,10 +436,15 @@ export function createReferenceGeneration({
       const button = makeButton(card.actionLabel, "primary");
       button.style.marginTop = "auto";
       button.onclick = async () => {
-        const settings = card.settings();
-        if (onRun && onRun(card) === false) return;
-        closeModal();
-        await card.run(settings);
+        button.disabled = true;
+        try {
+          const settings = await card.settings();
+          if (onRun && onRun(card) === false) return;
+          closeModal();
+          await card.run(settings);
+        } catch (error) {
+          toast(String(error?.message || error), true);
+        } finally { button.disabled = false; }
       };
       node.append(h, tagline, ...card.body, button);
       grid.append(node);
@@ -548,13 +656,14 @@ export function createReferenceGeneration({
   async function createMissingLocationReferencesWithZImage(workflow = "zimage", generatorSettings = {}) {
     const useKrea2 = workflow === "krea2";
     const useMoss = workflow === "moss_image";
+    const useH3 = workflow === "minimax_h3_image";
     const useFlowGpt = workflow === "flow_gpt";
     const useOwnServer = workflow === "own_server";
-    const useZImage = !useKrea2 && !useMoss && !useFlowGpt && !useOwnServer;
+    const useZImage = !useKrea2 && !useMoss && !useH3 && !useFlowGpt && !useOwnServer;
     const browserSettings = cloneFlowGptBrowserSettings(state.flowGptBrowserSettings);
     const workflowLabel = useFlowGpt
       ? browserImageProviderLabel(browserSettings.provider)
-      : useOwnServer ? "Custom Server" : useKrea2 ? "Krea 2" : useMoss ? "MOSS-Image" : "ZImage";
+      : useOwnServer ? "Custom Server" : useKrea2 ? "Krea 2" : useMoss ? "MOSS-Image" : useH3 ? "H3 Image" : "ZImage";
     const missingLocations = refs.locations
       .map((location, index) => ({ location, index }))
       .filter(({ location }) => {
@@ -590,6 +699,8 @@ export function createReferenceGeneration({
           ...textGemmaRunnerPayload(),
           model_file: modelFile,
           reference_type: "location",
+          image_edit_model: useH3 ? "minimax_h3_image" : "",
+          project_folder: projectInput.value || state.projectFolder,
           source_text: sourceText,
           style_theme: styleTheme,
           unload_after: keepGemmaLoaded ? isLastPrompt : true,
@@ -631,6 +742,8 @@ export function createReferenceGeneration({
           })
           : useKrea2
             ? await postJson("/vrgdg/workflow_runner/build_krea2_2pass_prompt", krea2ReferencePayload(prompt, kreaSettings))
+            : useH3
+              ? await postJson("/vrgdg/workflow_runner/build_h3_image_prompt", h3ReferencePayload(prompt, generatorSettings?.h3 || {}))
             : useMoss
               ? await postJson("/vrgdg/workflow_runner/build_moss_image_prompt", mossReferencePayload(prompt, generatorSettings?.moss || {}))
               : await postJson("/vrgdg/workflow_runner/build_zimage_prompt", zimageReferencePayload(prompt, zSettings));
@@ -702,13 +815,14 @@ export function createReferenceGeneration({
     }
     const useKrea2 = workflow === "krea2";
     const useMoss = workflow === "moss_image";
+    const useH3 = workflow === "minimax_h3_image";
     const useFlowGpt = workflow === "flow_gpt";
     const useOwnServer = workflow === "own_server";
-    const useZImage = !useKrea2 && !useMoss && !useFlowGpt && !useOwnServer;
+    const useZImage = !useKrea2 && !useMoss && !useH3 && !useFlowGpt && !useOwnServer;
     const browserSettings = cloneFlowGptBrowserSettings(state.flowGptBrowserSettings);
     const workflowLabel = useFlowGpt
       ? browserImageProviderLabel(browserSettings.provider)
-      : useOwnServer ? "Custom Server" : useKrea2 ? "Krea 2" : useMoss ? "MOSS-Image" : "ZImage";
+      : useOwnServer ? "Custom Server" : useKrea2 ? "Krea 2" : useMoss ? "MOSS-Image" : useH3 ? "H3 Image" : "ZImage";
     const missingSubjects = refs.subjects
       .map((subject, index) => ({ subject, index }))
       .filter(({ subject }) => {
@@ -741,6 +855,8 @@ export function createReferenceGeneration({
           ...textGemmaRunnerPayload(),
           model_file: modelFile,
           reference_type: "subject",
+          image_edit_model: useH3 ? "minimax_h3_image" : "",
+          project_folder: projectInput.value || state.projectFolder,
           source_text: sourceText,
           style_theme: styleTheme,
           unload_after: index === missingSubjects.length - 1,
@@ -785,6 +901,8 @@ export function createReferenceGeneration({
           })
           : useKrea2
             ? await postJson("/vrgdg/workflow_runner/build_krea2_2pass_prompt", krea2ReferencePayload(prompt, kreaSettings))
+            : useH3
+              ? await postJson("/vrgdg/workflow_runner/build_h3_image_prompt", h3ReferencePayload(prompt, generatorSettings?.h3 || {}))
             : useMoss
               ? await postJson("/vrgdg/workflow_runner/build_moss_image_prompt", mossReferencePayload(prompt, generatorSettings?.moss || {}))
               : await postJson("/vrgdg/workflow_runner/build_zimage_prompt", zimageReferencePayload(prompt, zSettings));
@@ -929,6 +1047,13 @@ export function createReferenceGeneration({
     });
   }
 
+  function runFluxReferenceWithH3(referenceType, target, sourceText, name = "", generatorSettings = {}) {
+    return runFluxReferenceWithComfyGraph(referenceType, target, sourceText, name, {
+      label: "H3 Image", workflowLabel: "H3 Image", imageModel: "minimax_h3_image",
+      build: (prompt) => postJson("/vrgdg/workflow_runner/build_h3_image_prompt", h3ReferencePayload(prompt, generatorSettings.h3 || {})),
+    });
+  }
+
   function runFluxReferenceWithMoss(referenceType, target, sourceText, name = "", generatorSettings = {}) {
     return runFluxReferenceWithComfyGraph(referenceType, target, sourceText, name, {
       label: "MOSS-Image",
@@ -937,7 +1062,7 @@ export function createReferenceGeneration({
     });
   }
 
-  async function runFluxReferenceWithComfyGraph(referenceType, target, sourceText, name, { label, workflowLabel, build }) {
+  async function runFluxReferenceWithComfyGraph(referenceType, target, sourceText, name, { label, workflowLabel, build, imageModel = "" }) {
     const text = String(sourceText || "").trim();
     if (!text) {
       toast(referenceType === "subject" ? "Enter a subject description first." : "Enter a location description first.", true);
@@ -955,6 +1080,8 @@ export function createReferenceGeneration({
         ...textGemmaRunnerPayload(),
         model_file: modelFile,
         reference_type: referenceType,
+        image_edit_model: imageModel,
+        project_folder: projectInput.value || state.projectFolder,
         source_text: text,
         style_theme: styleTheme,
         unload_after: true,
@@ -1260,6 +1387,7 @@ export function createReferenceGeneration({
       zimage: (settings) => runFluxReferenceWithZImage(referenceType, target, runText, name, settings),
       krea2: (settings) => runFluxReferenceWithKrea2(referenceType, target, runText, name, settings),
       moss_image: (settings) => runFluxReferenceWithMoss(referenceType, target, runText, name, settings),
+      minimax_h3_image: (settings) => runFluxReferenceWithH3(referenceType, target, runText, name, settings),
       flow_gpt: () => runFluxReferenceWithFlowGpt(referenceType, target, runText, name),
     };
     const cards = referenceEngineCards(generatorControls).map((card) => ({ ...card, run: runners[card.key] }));

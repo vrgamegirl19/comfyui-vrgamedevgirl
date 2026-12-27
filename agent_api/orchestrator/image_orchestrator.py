@@ -6,9 +6,12 @@ import os
 from typing import Any, Callable, Dict, List, Optional
 
 from ...builder import media as builder_media
+from ...runner.h3_image_settings import effective_h3_image_settings
+from ..image_references import scene_image_reference_ingredients
 from ...runner.image_workflows import (
     _build_ernie_image_api_prompt,
     _build_flux_klein_api_prompt,
+    _build_minimax_h3_image_api_prompt,
     _build_krea2_2pass_api_prompt,
     _build_krea2_reference_api_prompt,
     _build_nb_image_api_prompt,
@@ -38,6 +41,8 @@ logger = logging.getLogger("vrgdg.agent_api.image_orchestrator")
 def build_image_graph_for_mode(mode: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     """Compile ComfyUI prompt graph for the requested image mode (Section 6.8)."""
     m = str(mode or "zimage").strip().lower()
+    if m == "minimax_h3_image":
+        return _build_minimax_h3_image_api_prompt(payload)
     if m in ("flux_klein", "flux"):
         return _build_flux_klein_api_prompt(payload)
     if m in ("krea2_2pass",):
@@ -73,18 +78,26 @@ async def generate_scene_image_async(
     p = dict(params or {})
 
     # Determine prompt text
-    prompt = str(p.get("prompt") or seg.get("t2i_prompt") or "").strip()
+    prompt = str(p.get("prompt") or seg.get("t2i_prompt") or seg.get("flux_prompt") or "").strip()
     if not prompt:
         raise ValidationError(f"Scene '{scene_id}' has no prompt specified and t2i_prompt is empty.")
 
     mode = str(p.get("mode") or "zimage").strip().lower()
+    current = seg.get("flux_klein_settings") if seg.get("use_scene_flux_klein_settings") else session.get("flux_klein_settings")
+    if not p.get("mode") and (session.get("image_model_mode") == "minimax_h3_image" or
+            (session.get("image_model_mode") == "flux_klein" and (current or {}).get("image_edit_model") == "minimax_h3_image")):
+        mode = "minimax_h3_image"
 
     if manager and job:
         manager.update_progress(job.id, 10.0, "compiling_graph", scene_id=scene_id, message=f"Compiling {mode} graph...")
 
     # Merge effective settings with parameter overrides
     effective_settings = extract_effective_settings(session)
-    if mode == "krea2":
+    if mode == "minimax_h3_image":
+        payload = effective_h3_image_settings(session, seg)
+    elif mode in ("flux_klein", "flux") and (current or {}).get("image_edit_model") == "minimax_h3_image":
+        payload = dict((current.get("image_edit_presets") or {}).get("flux_klein") or {})
+    elif mode == "krea2":
         payload = dict(session.get("reference_krea2_settings") or {})
     elif mode == "krea2_2pass":
         payload = dict(session.get("krea2_2pass_settings") or {})
@@ -95,6 +108,8 @@ async def generate_scene_image_async(
     payload.update(p)
     payload["prompt"] = prompt
     payload["project_folder"] = folder
+    if payload.get("image_edit_model") == "minimax_h3_image" and not any(key in p for key in ("image_ingredients", "images")):
+        payload["image_ingredients"] = scene_image_reference_ingredients(session, seg)
 
     # Img2Img continuity from previous scene final frame
     if p.get("from_previous_final_frame") and idx > 0:
@@ -104,8 +119,12 @@ async def generate_scene_image_async(
             payload["use_image_to_image"] = True
             payload["image_to_image_path"] = source_img
 
+    if job and job.cancel_requested:
+        raise JobCancelledError(job.id)
     graph_res = await asyncio.to_thread(build_image_graph_for_mode, mode, payload)
     prompt_graph = graph_res["prompt"]
+    if job and job.cancel_requested:
+        raise JobCancelledError(job.id)
 
     # Queue with ComfyUI
     client = get_comfy_client()
@@ -120,6 +139,8 @@ async def generate_scene_image_async(
     timeout_sec = float(p.get("timeout_seconds", 600.0))
     check_cancel = (lambda: job.cancel_requested) if job else None
     history = await client.wait_for_prompt(prompt_id, timeout_seconds=timeout_sec, check_cancel=check_cancel)
+    if job and job.cancel_requested:
+        raise JobCancelledError(job.id)
 
     images = extract_images_from_history(history, prompt_id)
     if not images:
@@ -193,7 +214,7 @@ async def run_batch_image_generation_job(job: Job, manager: JobManager) -> Dict[
 
     scope = str(job.params.get("scope") or "all").strip().lower()
     run_mode = str(job.params.get("run_mode") or "all").strip().lower()
-    mode = str(job.params.get("mode") or "zimage").strip().lower()
+    mode = str(job.params.get("mode") or session.get("image_model_mode") or "zimage").strip().lower()
     specified_ids = set(job.params.get("scene_ids") or [])
 
     target_segments = []
@@ -236,6 +257,8 @@ async def run_batch_image_generation_job(job: Job, manager: JobManager) -> Dict[
         try:
             res = await generate_scene_image_async(job.project_id, sid, job.params, job=job, manager=manager)
             results.append({"scene_id": sid, "status": "success", "saved_path": res.get("saved_path")})
+        except JobCancelledError:
+            raise
         except Exception as e:
             logger.warning(f"Image generation failed for scene {sid}: {e}")
             results.append({"scene_id": sid, "status": "error", "error": str(e)})

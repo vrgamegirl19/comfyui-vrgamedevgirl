@@ -107,7 +107,7 @@ def extract_prompt_text_from_gemma_output(text, scene_number=None):
     return original
 
 
-def _clean_visual_gemma_text(text):
+def _clean_visual_gemma_text(text, preserve_paragraphs=False):
     cleaned = str(text or "").strip()
     cleaned = re.sub(r"<think>.*?</think>", "", cleaned, flags=re.IGNORECASE | re.DOTALL).strip()
     cleaned = re.sub(r"^(?:Assistant|Answer|Final prompt)\s*:\s*", "", cleaned, flags=re.IGNORECASE).strip()
@@ -132,6 +132,8 @@ def _clean_visual_gemma_text(text):
             cleaned = re.sub(pattern, "", cleaned, flags=re.IGNORECASE | re.DOTALL).strip()
     cleaned = re.sub(r"^(?:Assistant|Answer|Final prompt)\s*:\s*", "", cleaned, flags=re.IGNORECASE).strip()
     paragraphs = [part.strip() for part in re.split(r"\n\s*\n", cleaned) if part.strip()]
+    if preserve_paragraphs:
+        return "\n\n".join(paragraphs)
     return paragraphs[0] if paragraphs else cleaned
 
 

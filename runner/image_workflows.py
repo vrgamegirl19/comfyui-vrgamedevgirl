@@ -1,4 +1,4 @@
-"""Image workflow graphs: Z-Image, Krea2, MOSS-Image, Ernie, Flux Klein, NanoBanana and Z upscale enhance."""
+"""Image workflow graphs: MiniMax H3 Image, Z-Image, Krea2, MOSS-Image, Ernie, Flux Klein, NanoBanana and Z upscale enhance."""
 
 import copy
 import json
@@ -8,9 +8,10 @@ import re
 import time
 import folder_paths
 
+from .h3_image_settings import _minimax_h3_image_api_template_path, _minimax_h3_image_defaults
 from .paths import _bool_payload, _float_payload, _int_payload, _resolve_existing_file
 from .models import _MAX_LORA_SLOTS, _NONE_LORA, _clean_lora_name, _folder_choices, _installed_model_choice, _require_model_choice
-from .api_graph import _api_node_id_by_class, _ensure_placeholder_load_image, _expand_subgraphs, _load_api_template, _load_workflow_template, _node_by_id, _prepare_load_image_name, _set_api_input, _set_widget, _workflow_node_id_by_class, _workflow_to_api_prompt
+from .api_graph import _fall_back_from_unavailable_rtx_vsr, _api_node_id_by_class, _ensure_placeholder_load_image, _expand_subgraphs, _load_api_template, _load_workflow_template, _node_by_id, _prepare_load_image_name, _set_api_input, _set_widget, _workflow_node_id_by_class, _workflow_to_api_prompt
 
 
 def _zimage_api_template_path():
@@ -991,12 +992,70 @@ def _resolve_flux_klein_models(payload):
 
 
 def _build_flux_klein_api_prompt(payload):
+    if payload.get("image_edit_model") == "minimax_h3_image":
+        return _build_minimax_h3_image_api_prompt(payload)
     workflow_path, prompt = _load_api_template(_flux_klein_api_template_path())
     patched_prompt = _patch_flux_klein_api_prompt(prompt, _resolve_flux_klein_models(payload))
     return {
         "workflow_path": workflow_path,
         "prompt": patched_prompt,
     }
+
+
+def _build_minimax_h3_image_api_prompt(payload):
+    workflow_path, graph = _load_api_template(_minimax_h3_image_api_template_path())
+    _fall_back_from_unavailable_rtx_vsr(graph)
+    text = str(payload.get("prompt") or "").strip()
+    if not text:
+        raise ValueError("H3 Image prompt text is empty.")
+    for nid, field, category in (("29", "unet_name", ("diffusion_models", "unet")),
+                                 ("30", "clip_name", ("text_encoders", "clip")),
+                                 ("31", "vae_name", "vae")):
+        value = str(payload.get(field) or graph[nid]["inputs"][field])
+        graph[nid]["inputs"][field] = _installed_model_choice(category, value, "H3 Image " + field)
+    graph["32"]["inputs"]["prompt"] = text
+    for nid, field in (("64", "width"), ("65", "height")):
+        graph[nid]["inputs"]["value"] = _int_payload(payload, field, graph[nid]["inputs"]["value"], 32, 16384)
+    sampler = graph["38"]["inputs"]
+    for field in ("steps", "seed"):
+        sampler[field] = _int_payload(payload, field, sampler[field], 1 if field == "steps" else 0,
+                                      200 if field == "steps" else 0xFFFFFFFFFFFFFFFF)
+    if payload.get("seed_mode") in ("random", "randomize"):
+        sampler["seed"] = random.randint(0, 0xFFFFFFFFFFFFFFFF)
+    for field in ("cfg", "denoise"):
+        sampler[field] = _float_payload(payload, field, sampler[field])
+    for field in ("sampler_name", "scheduler"):
+        sampler[field] = str(payload.get(field) or sampler[field])
+    for field in ("width", "height"):
+        graph["66"]["inputs"][field] = _int_payload(payload, "output_" + field, graph["66"]["inputs"][field], 32, 16384)
+    loras = graph["80"]["inputs"]
+    enabled = _bool_payload(payload, "use_custom_loras", _bool_payload(payload, "use_loras", False))
+    count = _int_payload(payload, "lora_count", 0, 0, _MAX_LORA_SLOTS) if enabled else 0
+    loras["use_custom_loras"] = count > 0
+    loras["lora_count"] = count
+    configs = (payload.get("loras") or []) if count else []
+    if not isinstance(configs, list) or not all(isinstance(config, dict) for config in configs):
+        raise ValueError("H3 Image LoRAs must be a list of objects.")
+    for slot in range(1, _MAX_LORA_SLOTS + 1):
+        config = configs[slot - 1] if slot <= len(configs) else {}
+        name = _NONE_LORA
+        strength = loras[f"strength_{slot}"]
+        if slot <= count:
+            name = str(payload.get(f"lora_{slot}", config.get("name")) or "").strip() or _NONE_LORA
+            strength = _float_payload(payload, f"strength_{slot}", config.get("strength", strength))
+        if name != _NONE_LORA:
+            name = _installed_model_choice("loras", name, f"H3 Image LoRA {slot}")
+        loras[f"lora_{slot}"] = name
+        loras[f"strength_{slot}"] = strength
+    paths = _image_paths_from_payload_ingredients(payload, "H3 Image reference")
+    if len(paths) > 8:
+        raise ValueError("H3 Image supports up to 8 reference images.")
+    for index, path in enumerate(paths, 1):
+        nid = str(1000 + index)
+        graph[nid] = {"class_type": "VRGDG_ImageBatchMultiFromPaths", "inputs": {
+            "image_paths": json.dumps([path]), "upscale_method": "bilinear"}}
+        graph["32"]["inputs"][f"images.image_{index}"] = [nid, 0]
+    return {"workflow_path": workflow_path, "prompt": graph, "used_seed": sampler["seed"]}
 
 
 def _build_nb_image_api_prompt(payload):

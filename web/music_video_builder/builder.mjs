@@ -2793,7 +2793,7 @@ export function openBuilder(node, options = {}) {
   }
 
   function makeFluxCreateButton() {
-    const button = makeButton("Create with Flux/Klein", "primary");
+    const button = makeButton("Create Image", "primary");
     fluxCreateButtons.push(button);
     return button;
   }

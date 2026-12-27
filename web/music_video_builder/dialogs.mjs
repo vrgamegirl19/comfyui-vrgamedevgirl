@@ -13,6 +13,7 @@ import {
   LTX_23_MODEL_DOWNLOADS,
   LTX_25_MODEL_DOWNLOADS,
   MINIMAX_H3_MODEL_DOWNLOADS,
+  MINIMAX_H3_IMAGE_MODEL_DOWNLOADS,
   MOSS_IMAGE_MODEL_DOWNLOADS,
   MODEL_FOLDER_HINTS,
   QWEN_LLM_MODEL_DOWNLOADS,
@@ -385,6 +386,15 @@ export function showModelDownloadModal({ modelSelections = [], select = "" } = {
         },
       }),
   });
+  const h3ImageCard = {
+    title: "MiniMax H3 Image",
+    note: "Install the diffusion model, Qwen3-VL text encoder and image VAE. LoRAs are optional. Check the dependencies for KJNodes and ComfyUI support.",
+    actions: [
+      { label: "H3 Image dependencies", run: () => activateTab("custom-nodes", true) },
+      { label: "All model variants", run: () => window.open("https://huggingface.co/Comfy-Org/MiniMax-H3-Image/tree/main", "_blank", "noopener,noreferrer") },
+    ],
+    downloads: MINIMAX_H3_IMAGE_MODEL_DOWNLOADS,
+  };
   const tabs = [
     {
       id: "ltx",
@@ -415,6 +425,7 @@ export function showModelDownloadModal({ modelSelections = [], select = "" } = {
       category: "image",
       intro: "Tick the image models you want, then click Install Selected. Each file is saved into the right ComfyUI model folder for you. Nothing is ticked by default, so you only download what you use.",
       cards: [
+        h3ImageCard,
         { title: "ZImage", note: "Core ZImage Turbo diffusion model, Qwen text encoder, and VAE." },
         { title: "Krea2", note: "Krea2 text-to-image model used by the Reference Builder Krea 2 option." },
         { title: "MOSS-Image", note: "MOSS-Image option in Generate Subject/Location Reference. The 8-step Turbo LoRA and the Edit LoRA are optional. They are saved as moss_image_sft_8_steps_dmd_lora.safetensors and moss_image_edit_lora.safetensors, and the Edit LoRA needs a newer ComfyUI." },
@@ -423,6 +434,7 @@ export function showModelDownloadModal({ modelSelections = [], select = "" } = {
         { title: "Ernie Image", note: "Ernie diffusion model, Ministral text encoder, and VAE." },
       ],
       groups: [
+        h3ImageCard,
         { title: "ZImage", note: "Core ZImage Turbo diffusion model, Qwen text encoder, and VAE.", downloads: ZIMAGE_MODEL_DOWNLOADS },
         { title: "Krea2", note: "Krea2 text-to-image model used by the Reference Builder Krea 2 option.", downloads: KREA2_MODEL_DOWNLOADS },
         { title: "MOSS-Image", note: "MOSS-Image option in Generate Subject/Location Reference. The 8-step Turbo LoRA and the Edit LoRA are optional. Their buttons install the files for you as moss_image_sft_8_steps_dmd_lora.safetensors and moss_image_edit_lora.safetensors, and the Edit LoRA needs a newer ComfyUI.", downloads: MOSS_IMAGE_MODEL_DOWNLOADS },
@@ -430,6 +442,11 @@ export function showModelDownloadModal({ modelSelections = [], select = "" } = {
         { title: "Flux/Klein 4B", note: "4B is smaller and lighter.", downloads: FLUX_KLEIN_4B_MODEL_DOWNLOADS },
         { title: "Ernie Image", note: "Ernie diffusion model, Ministral text encoder, and VAE.", downloads: ERNIE_MODEL_DOWNLOADS },
       ],
+    }),
+    catalogTab({
+      id: "h3-image", label: "H3 Image", category: "image",
+      intro: "Select the MiniMax H3 Image card to install all three default files, or choose individual files. If you already have a different variant, select it in H3 Image settings.",
+      cards: [h3ImageCard], groups: [h3ImageCard],
     }),
     catalogTab({
       id: "llm",
@@ -536,6 +553,11 @@ export function showModelDownloadModal({ modelSelections = [], select = "" } = {
       note.style.cssText = "font-size:17px;line-height:1.35;color:#c7d2fe;";
       const buttons = document.createElement("div");
       buttons.style.cssText = "display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;";
+      for (const action of group.actions || []) {
+        const button = makeMiniButton(action.label);
+        button.addEventListener("click", action.run);
+        buttons.append(button);
+      }
       for (const item of group.downloads) {
         const button = makeMiniButton(item.label);
         button.style.borderColor = "#2563eb";
@@ -580,7 +602,10 @@ export function showModelDownloadModal({ modelSelections = [], select = "" } = {
     }
   };
 
-  const renderCustomNodes = async () => {
+  const renderCustomNodes = async (h3ImageOnly = false) => {
+    const visiblePacks = h3ImageOnly
+      ? VIDEO_BUILDER_CUSTOM_NODES.filter(item => ["vrgdg", "kjnodes", "nvidia_vfx"].includes(item.id))
+      : VIDEO_BUILDER_CUSTOM_NODES;
     body.style.display = "flex";
     body.style.flexDirection = "column";
     body.style.gap = "14px";
@@ -590,11 +615,18 @@ export function showModelDownloadModal({ modelSelections = [], select = "" } = {
     intro.style.cssText = "font-size:14px;line-height:1.45;color:#cbd5e1;";
     const actions = document.createElement("div");
     actions.style.cssText = "display:flex;flex-wrap:wrap;gap:10px;";
-    const installAll = makeMiniButton("Install Missing Nodes");
+    const installLabel = h3ImageOnly ? "Install Missing H3 Image Nodes" : "Install Missing Nodes";
+    const installAll = makeMiniButton(installLabel);
     installAll.style.cssText += ";font-size:15px;font-weight:900;padding:11px 15px;background:#15803d;border-color:#4ade80;color:#f0fdf4;";
     const refresh = makeMiniButton("Refresh Status");
     refresh.style.cssText += ";font-size:14px;font-weight:800;padding:11px 15px;";
     actions.append(installAll, refresh);
+    if (h3ImageOnly) {
+      intro.textContent = "H3 Image uses ComfyUI's MiniMaxH3ImageConditioning and KJNodes for resizing. The NVIDIA library is optional.";
+      const back = makeMiniButton("Back to H3 Image");
+      back.addEventListener("click", () => activateTab("h3-image"));
+      actions.append(back);
+    }
     const restartNote = document.createElement("div");
     restartNote.textContent = "Installs run through ComfyUI-Manager (cm_cli): packs in the Comfy Registry install by registry id, the rest from GitHub. Fully close and restart ComfyUI, then refresh your browser, before using newly installed nodes.";
     restartNote.style.cssText = "padding:10px 12px;border:1px solid #854d0e;border-radius:7px;background:#422006;color:#fde68a;font-size:12px;line-height:1.4;";
@@ -609,6 +641,21 @@ export function showModelDownloadModal({ modelSelections = [], select = "" } = {
     let comfyuiVersion = "";
     // Every answer of the status route says whether nodes can be installed, why not, and which ComfyUI this is.
     const readStatus = (result) => {
+      if (h3ImageOnly) {
+        const loaded = result.h3_image_nodes || {};
+        const info = ["H3 Image dependencies"];
+        if (loaded.MiniMaxH3ImageConditioning === false) info.push("Update ComfyUI and restart to load MiniMaxH3ImageConditioning.");
+        else if (loaded.MiniMaxH3ImageConditioning) info.push("ComfyUI has MiniMaxH3ImageConditioning.");
+        else info.push("Use a ComfyUI build with MiniMaxH3ImageConditioning.");
+        if (loaded.ImageResizeKJv2 === false && result.nodes?.some(item => item.id === "kjnodes" && item.installed)) {
+          info.push("KJNodes is present but ImageResizeKJv2 did not load. Update KJNodes and restart ComfyUI.");
+        }
+        if (loaded.VRGDG_ImageBatchMultiFromPaths === false || loaded.VRGDG_OptionalMultiLoraModelOnly === false) {
+          info.push("Update the Video Builder pack and restart ComfyUI to load its image nodes.");
+        }
+        info.push("Install Missing H3 Image Nodes covers KJNodes only. NVIDIA VFX is optional.");
+        intro.textContent = info.join(" · ");
+      }
       managerAvailable = result.manager_available !== false;
       managerNote = result;
       comfyuiVersion = String(result.comfyui_version || "");
@@ -620,8 +667,9 @@ export function showModelDownloadModal({ modelSelections = [], select = "" } = {
       installAll.disabled = !managerAvailable;
       const byId = new Map(statuses.map((item) => [item.id, item]));
       list.replaceChildren();
-      for (const item of VIDEO_BUILDER_CUSTOM_NODES) {
-        const status = byId.get(item.id);
+      for (const item of visiblePacks) {
+        const status = h3ImageOnly && item.id === "kjnodes" && managerNote.h3_image_nodes?.ImageResizeKJv2
+          ? { ...byId.get(item.id), installed: true } : byId.get(item.id);
         const card = document.createElement("div");
         card.style.cssText = "display:flex;flex-direction:column;gap:10px;border:1px solid #334155;border-radius:9px;background:#111827;padding:15px;";
         const heading = document.createElement("div");
@@ -679,7 +727,7 @@ export function showModelDownloadModal({ modelSelections = [], select = "" } = {
       refresh.disabled = true;
       try {
         const result = await getJson("/vrgdg/video_builder/custom_nodes/status");
-        if (result.custom_nodes_dir) {
+        if (!h3ImageOnly && result.custom_nodes_dir) {
           intro.textContent = `Checking ComfyUI custom nodes folder: ${result.custom_nodes_dir}`;
         }
         readStatus(result);
@@ -697,9 +745,9 @@ export function showModelDownloadModal({ modelSelections = [], select = "" } = {
       installAll.textContent = "Installing Missing...";
       try {
         const current = await getJson("/vrgdg/video_builder/custom_nodes/status");
-        const missing = missingNodeIds(current.nodes);
+        const missing = missingNodeIds(current.nodes).filter(id => !h3ImageOnly || (id === "kjnodes" && !current.h3_image_nodes?.ImageResizeKJv2));
         if (!missing.length) {
-          toast("All Video Builder custom nodes are already installed.");
+          toast(h3ImageOnly ? "No missing H3 Image packs reported." : "All Video Builder custom nodes are already installed.");
         } else {
           await postJson("/vrgdg/video_builder/custom_nodes/install", { ids: missing }, 3600000);
           toast("Missing custom nodes installed. Restart ComfyUI before using them.");
@@ -709,7 +757,7 @@ export function showModelDownloadModal({ modelSelections = [], select = "" } = {
         toast(String(error?.message || error), true);
       } finally {
         installAll.disabled = !managerAvailable;
-        installAll.textContent = "Install Missing Nodes";
+        installAll.textContent = installLabel;
       }
     };
     await load();
@@ -717,7 +765,7 @@ export function showModelDownloadModal({ modelSelections = [], select = "" } = {
 
   // A tab can start something that keeps running (the Dmad Models download progress). Leaving the tab or closing the dialog stops it.
   let stopTabWork = () => {};
-  const renderTab = (tab) => {
+  const renderTab = (tab, h3ImageOnly = false) => {
     stopTabWork();
     stopTabWork = () => {};
     stopInstallButtons();
@@ -726,7 +774,7 @@ export function showModelDownloadModal({ modelSelections = [], select = "" } = {
       return;
     }
     if (tab.custom) {
-      renderCustomNodes();
+      renderCustomNodes(h3ImageOnly);
       return;
     }
     body.style.display = "grid";
@@ -762,7 +810,7 @@ export function showModelDownloadModal({ modelSelections = [], select = "" } = {
     body.prepend(subTabBar);
   };
 
-  const activateTab = (tabId) => {
+  const activateTab = (tabId, h3ImageOnly = false) => {
     const selected = tabs.find((tab) => tab.id === tabId) || tabs[0];
     for (const [id, button] of tabButtons) {
       const active = id === selected.id;
@@ -772,7 +820,7 @@ export function showModelDownloadModal({ modelSelections = [], select = "" } = {
       button.style.borderColor = active ? "#22d3ee" : "#475569";
       button.style.color = active ? "#ecfeff" : "#cbd5e1";
     }
-    renderTab(selected);
+    renderTab(selected, h3ImageOnly);
   };
 
   for (const tab of tabs) {

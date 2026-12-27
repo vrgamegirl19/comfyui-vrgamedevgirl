@@ -173,10 +173,11 @@ class TestMcpServer(unittest.TestCase):
         req = {"jsonrpc": "2.0", "id": 3, "method": "tools/list"}
         res = self.server.handle_request(req)
         tools = res["result"]["tools"]
-        # 75 named tools, one generated `api_*` tool per other endpoint (see test_mcp_endpoints.py) and `api_request`.
-        self.assertGreaterEqual(len(tools), 77 + 1)
-        self.assertEqual(sum(1 for t in tools if not t["name"].startswith("api_")), 77)
+        # 78 named tools, one generated `api_*` tool per other endpoint (see test_mcp_endpoints.py) and `api_request`.
+        self.assertGreaterEqual(len(tools), 78 + 1)
+        self.assertEqual(sum(1 for t in tools if not t["name"].startswith("api_")), 78)
         tool_names = {t["name"] for t in tools}
+        self.assertIn("reference_images_generate", tool_names)
         self.assertIn("system_health", tool_names)
         self.assertIn("project_create", tool_names)
         self.assertIn("timeline_build", tool_names)

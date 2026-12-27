@@ -22,11 +22,12 @@ export function sceneLyricTextForPromptValidation(segment) {
   return String(segment?.lyric_text || segment?.lyric_note || segment?.lyrics || "").trim();
 }
 
-export function builderImageInstructionKey(imageMode) {
+export function builderImageInstructionKey(imageMode, settings = {}) {
+  if (imageMode === "minimax_h3_image") return "minimax_h3_image_t2i";
   if (imageMode === "zimage") return "zimage_t2i";
   if (imageMode === "ernie_image") return "ernie_t2i";
   if (imageMode === "krea2_2pass") return "krea2_t2i";
-  if (imageMode === "flux_klein") return "flux_klein_t2i";
+  if (imageMode === "flux_klein") return settings.image_edit_model === "minimax_h3_image" ? "minimax_h3_image_t2i" : "flux_klein_t2i";
   if (imageMode === "nano_banana") return "nano_b_t2i";
   if (imageMode === "flow_gpt") return "flow_gpt_t2i";
   return "";
@@ -187,6 +188,8 @@ export function createImagePrompts({
     const scene = scenes.find((item) => item.id === segment.id);
     if (!scene) throw new Error(`${sceneDisplayName(segment, segmentIndexInfo(segment).index)}: storyboard scene card could not be built.`);
     const imageMode = options.imageMode || state.imageModelMode || "zimage";
+    const imageSettings = segment.use_scene_flux_klein_settings ? segment.flux_klein_settings : state.fluxKleinSettings;
+    const instructionKey = builderImageInstructionKey(imageMode, imageSettings);
     const flfImageTarget = state.videoModelMode === "flf" ? String(options.flfImageTarget || "start").trim().toLowerCase() : "";
     const diversityDirection = flfImageTarget === "start" ? flfSameLocationCameraDiversityDirection(segment, "start") : "";
     const promptScene = diversityDirection ? {
@@ -203,7 +206,8 @@ export function createImagePrompts({
       storyboard_payload: storyboardGptPayload(storyboardState, [promptScene]),
       project_folder: activeProjectFolderForSave(),
       scene_id: segment.id || "",
-      builder_instruction_key: builderImageInstructionKey(imageMode),
+      builder_instruction_key: instructionKey,
+      image_edit_model: imageMode === "flux_klein" ? imageSettings?.image_edit_model || "flux_klein" : imageMode,
       flf_image_target: flfImageTarget,
       image_world_style: imageStyle.image_world_style,
       image_custom_style_direction: imageStyle.image_custom_style_direction,
@@ -304,7 +308,7 @@ export function createImagePrompts({
       prompt_mode: imageMode,
       project_folder: activeProjectFolderForSave(),
       scene_id: segment.id || "",
-      builder_instruction_key: ["flux_klein", "nano_banana", "flow_gpt"].includes(imageMode) ? builderImageInstructionKey(imageMode) : "",
+      builder_instruction_key: ["flux_klein", "nano_banana", "flow_gpt"].includes(imageMode) ? builderImageInstructionKey(imageMode, segment?.use_scene_flux_klein_settings ? segment.flux_klein_settings : state.fluxKleinSettings) : "",
       reference_context: referenceContext || {},
       repair_model_file: textModelSelect.value,
       user_notes: userNotes,

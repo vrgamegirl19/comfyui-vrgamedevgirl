@@ -540,7 +540,12 @@ def _install(ids):
     return results
 
 def _collect_custom_nodes_status():
+    mappings = getattr(sys.modules.get("nodes"), "NODE_CLASS_MAPPINGS", {})
     return {
+        "h3_image_nodes": {name: name in mappings for name in (
+            "MiniMaxH3ImageConditioning", "ImageResizeKJv2",
+            "VRGDG_ImageBatchMultiFromPaths", "VRGDG_OptionalMultiLoraModelOnly",
+        )},
         "ok": True,
         "custom_nodes_dir": str(_CUSTOM_NODES_DIR),
         "manager_available": _manager_available(),

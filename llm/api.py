@@ -499,6 +499,10 @@ class VRGDG_LLM_Multi:
                 "image2": ("IMAGE", {}),
                 "image3": ("IMAGE", {}),
                 "image4": ("IMAGE", {}),
+                "image5": ("IMAGE", {}),
+                "image6": ("IMAGE", {}),
+                "image7": ("IMAGE", {}),
+                "image8": ("IMAGE", {}),
             }
         }
 
@@ -933,6 +937,10 @@ class VRGDG_LLM_Multi:
         image2: Optional[torch.Tensor] = None,
         image3: Optional[torch.Tensor] = None,
         image4: Optional[torch.Tensor] = None,
+        image5: Optional[torch.Tensor] = None,
+        image6: Optional[torch.Tensor] = None,
+        image7: Optional[torch.Tensor] = None,
+        image8: Optional[torch.Tensor] = None,
     ) -> Tuple[str, str, str, str, torch.Tensor]:
         if not api_key.strip():
             raise Exception("API key missing")
@@ -943,7 +951,7 @@ class VRGDG_LLM_Multi:
         if provider not in self.PROVIDER_MODELS:
             raise Exception(f"Unsupported provider: {provider}")
         chosen_model = self._resolve_model(provider, model, custom_model)
-        pil_images = self._collect_pil_images([image1, image2, image3, image4])
+        pil_images = self._collect_pil_images([image1, image2, image3, image4, image5, image6, image7, image8])
 
         try:
             if provider == "openai":

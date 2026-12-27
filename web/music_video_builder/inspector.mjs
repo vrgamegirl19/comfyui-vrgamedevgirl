@@ -232,10 +232,10 @@ export function buildInspectorPanels({
       label: "Models",
       value: "models",
       content: makeSettingsPanel([
-        makeSettingsSection("Flux/Klein Models", [
-          makeField("Flux model", fluxUnetPicker.wrapper),
-          makeField("Flux CLIP", fluxClipPicker.wrapper),
-          makeField("Flux VAE", fluxVaePicker.wrapper),
+        makeSettingsSection("H3 Image / Flux Klein Models", [
+          makeField("Diffusion model", fluxUnetPicker.wrapper),
+          makeField("Text encoder", fluxClipPicker.wrapper),
+          makeField("Image VAE", fluxVaePicker.wrapper),
         ]),
         fluxUseLora.wrapper,
         fluxLoraPanel,
@@ -259,16 +259,16 @@ export function buildInspectorPanels({
       label: "LLM Prompting",
       value: "prompting",
       content: makeSettingsPanel([
-        makeField("Flux/Klein notes", fluxNotes),
+        makeField("Image notes", fluxNotes),
         createFluxPromptButton,
         editFluxPromptButton,
-        makeField("Flux/Klein prompt", fluxPrompt),
+        makeField("Image prompt", fluxPrompt),
         sendFluxPromptToEnhanceButton,
         makeSettingsSection("Advanced", [editFluxKleinT2IInstructionsButton], false),
         makeFluxCreateButton(),
       ]),
     },
-  ], { modelSelectionLabel: "Flux/Klein" });
+  ], { modelSelectionLabel: "Flux/Klein or H3 Image" });
   fluxKleinPanel.append(
     fluxKleinSubTabs.wrapper,
   );

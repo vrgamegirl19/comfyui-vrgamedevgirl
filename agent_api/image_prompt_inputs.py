@@ -12,6 +12,7 @@ from typing import Any, Dict, List
 from ..builder.lyric_scenes import is_instrumental_lyric_text
 from .errors import ValidationError
 from .scene_card_context import scene_card_block
+from .image_references import scene_image_reference_ingredients
 
 # Same mapping as builderImageInstructionKey in image_prompts.mjs, so a saved custom instruction applies.
 IMAGE_INSTRUCTION_KEYS = {
@@ -19,6 +20,7 @@ IMAGE_INSTRUCTION_KEYS = {
     "ernie_image": "ernie_t2i",
     "krea2_2pass": "krea2_t2i",
     "flux_klein": "flux_klein_t2i",
+    "minimax_h3_image": "minimax_h3_image_t2i",
     "nano_banana": "nano_b_t2i",
     "flow_gpt": "flow_gpt_t2i",
 }
@@ -115,6 +117,8 @@ def scene_image_prompt_inputs(session: Dict[str, Any], scene_id: Any, mode: Any 
 
     image_mode = normalize_image_mode(mode)
     segment = _find_segment(session, scene_id)
+    image_settings = segment.get("flux_klein_settings") if segment.get("use_scene_flux_klein_settings") else session.get("flux_klein_settings")
+    instruction_mode = "minimax_h3_image" if image_mode == "flux_klein" and (image_settings or {}).get("image_edit_model") == "minimax_h3_image" else image_mode
     card = scene_card_for(session, segment, scene_cards)
     refs = card.get("subject_refs") or []
     location = card.get("location_ref") or {}
@@ -127,12 +131,18 @@ def scene_image_prompt_inputs(session: Dict[str, Any], scene_id: Any, mode: Any 
     if image_mode == "nano_banana":
         reference_context["has_subject_reference"] = bool(subject_description)
         reference_context["has_location_reference"] = bool(reference_context["location_name"] or reference_context["location_description"])
+    h3_inputs = {}
+    if instruction_mode == "minimax_h3_image":
+        h3_inputs = {"image_edit_model": "minimax_h3_image", "image_ingredients": scene_image_reference_ingredients(session, segment)}
+        reference_context["has_subject_reference"] = bool(subject_description)
+        reference_context["has_location_reference"] = bool(reference_context["location_name"] or reference_context["location_description"])
     return {
+        **h3_inputs,
         "user_notes": scene_image_notes(session, segment, card, image_mode),
         "lyric_text": _text(segment.get("lyric_text") or segment.get("lyrics")),
         "scene_number": int(card.get("scene_number") or 0),
         "prompt_mode": image_mode,
-        "builder_instruction_key": IMAGE_INSTRUCTION_KEYS[image_mode],
+        "builder_instruction_key": IMAGE_INSTRUCTION_KEYS[instruction_mode],
         "reference_context": reference_context,
         "no_character_present": bool(segment.get("no_character_present")),
         "use_vision": False,

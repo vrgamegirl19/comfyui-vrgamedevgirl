@@ -15,6 +15,9 @@
           "minimax_h3": {
             "$ref": "#/components/schemas/MiniMaxH3Settings"
           },
+          "minimax_h3_image": {
+            "type": "object"
+          },
           "post_process": {
             "$ref": "#/components/schemas/PostProcessSettings"
           },
@@ -36,6 +39,7 @@
           "ltx_video",
           "zimage",
           "flux_klein",
+          "minimax_h3_image",
           "llm",
           "post_process"
         ],
@@ -4461,6 +4465,71 @@
         ]
       }
     },
+    "/vrgdg/api/v1/projects/{pid}/references/{kind}/images/generate": {
+      "post": {
+        "operationId": "api_reference_images_generate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The HTTP status mirrors error.code."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Generate subject or location images sequentially, optionally only missing cards.",
+        "tags": [
+          "references"
+        ]
+      }
+    },
     "/vrgdg/api/v1/projects/{pid}/references/{kind}/{rid}": {
       "delete": {
         "operationId": "api_delete_reference",
@@ -4673,7 +4742,7 @@
           },
           {}
         ],
-        "summary": "Generate a reference-card image with Krea 2 only (two passes). Runs as a GPU job.",
+        "summary": "Generate a reference-card image with H3 Image or Krea 2. Runs as a GPU job.",
         "tags": [
           "references"
         ]

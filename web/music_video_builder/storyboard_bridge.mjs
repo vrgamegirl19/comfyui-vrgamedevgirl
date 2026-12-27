@@ -1089,7 +1089,11 @@ export function createStoryboardBridge({
         if (activeProjectFolderForSave() !== storyboardProjectFolder) throw new Error("The project changed. Reopen the Storyboard before creating its story arc.");
         return state.timelineMarkers || [];
       },
-      imageMode: state.imageModelMode || "zimage",
+      imageMode: state.imageModelMode === "flux_klein" && state.fluxKleinSettings?.image_edit_model === "minimax_h3_image" ? "minimax_h3_image" : state.imageModelMode || "zimage",
+      imagePromptModes: Object.fromEntries(state.segments.map(segment => {
+        const settings = segment.use_scene_flux_klein_settings ? segment.flux_klein_settings : state.fluxKleinSettings;
+        return [segment.id, state.imageModelMode === "flux_klein" && settings?.image_edit_model === "minimax_h3_image" ? "minimax_h3_image" : state.imageModelMode || "zimage"];
+      })),
       builderStoryboardDefaults: normalizeBuilderStoryboardDefaults(state.builderStoryboardDefaults),
       cameraFlow: state.builderStoryboardDefaults?.camera_flow || "balanced",
       imageShotFlow: state.builderStoryboardDefaults?.image_shot_flow,

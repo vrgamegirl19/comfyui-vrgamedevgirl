@@ -58,6 +58,7 @@ export function defaultZImageSettings() {
 export function defaultFluxKleinSettings() {
   return {
     enabled: false,
+    image_edit_model: "flux_klein",
     image_model_mode: "",
     use_text_only_gemma_prompt: false,
     use_director_notes: false,
@@ -581,7 +582,7 @@ export function cloneFluxKleinSettings(settings) {
     ...source,
     width: Number(source.width || 1024),
     height: Number(source.height || 576),
-    seed: Number(source.seed || 100),
+    seed: Number(source.seed ?? 100),
     use_text_only_gemma_prompt: Boolean(source.use_text_only_gemma_prompt),
     use_director_notes: Boolean(source.use_director_notes),
     use_loras: Boolean(source.use_loras),

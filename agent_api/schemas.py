@@ -11,6 +11,7 @@ from ..minimax.settings_payload import (
 )
 from .errors import SettingsInvalidError
 from .llm_runtime import global_llm_runner
+from ..runner.h3_image_settings import effective_h3_image_settings
 
 
 SETTINGS_VERSION = 1
@@ -99,6 +100,7 @@ class EffectiveSettings:
     ltx_video: LtxVideoSettings = field(default_factory=LtxVideoSettings)
     zimage: ZImageSettings = field(default_factory=ZImageSettings)
     flux_klein: FluxKleinSettings = field(default_factory=FluxKleinSettings)
+    minimax_h3_image: Dict[str, Any] = field(default_factory=dict)
     llm: LlmSettings = field(default_factory=LlmSettings)
     post_process: PostProcessSettings = field(default_factory=PostProcessSettings)
 
@@ -123,6 +125,8 @@ def extract_effective_settings(session: Dict[str, Any]) -> Dict[str, Any]:
         automatic_memory_cleanup=bool(session.get("automatic_memory_cleanup", True)),
         scene_render_wait_hours=float(session.get("scene_render_wait_hours", 2.0)),
     )
+    if project.image_model_mode == "flux_klein" and (session.get("flux_klein_settings") or {}).get("image_edit_model") == "minimax_h3_image":
+        project.image_model_mode = "minimax_h3_image"
 
     mm_raw = session.get("minimax_h3_settings") if isinstance(session.get("minimax_h3_settings"), dict) else {}
     minimax = normalize_minimax_h3_settings(mm_raw)
@@ -149,6 +153,8 @@ def extract_effective_settings(session: Dict[str, Any]) -> Dict[str, Any]:
     )
 
     flux_raw = session.get("flux_klein_settings") if isinstance(session.get("flux_klein_settings"), dict) else {}
+    if flux_raw.get("image_edit_model") == "minimax_h3_image":
+        flux_raw = (flux_raw.get("image_edit_presets") or {}).get("flux_klein") or {}
     flux = FluxKleinSettings(
         steps=int(flux_raw.get("steps", 4)),
         guidance_scale=float(flux_raw.get("guidance_scale", 1.0)),
@@ -195,7 +201,9 @@ def extract_effective_settings(session: Dict[str, Any]) -> Dict[str, Any]:
         llm=llm,
         post_process=post,
     )
-    return effective.to_dict()
+    result = effective.to_dict()
+    result["minimax_h3_image"] = effective_h3_image_settings(session)
+    return result
 
 
 def validate_settings_patch(patch: Dict[str, Any]) -> None:
@@ -204,7 +212,7 @@ def validate_settings_patch(patch: Dict[str, Any]) -> None:
         raise SettingsInvalidError("Settings patch must be a JSON object.")
 
     errors = {}
-    known_groups = {"project", "minimax_h3", "ltx_video", "zimage", "flux_klein", "llm", "post_process"}
+    known_groups = {"project", "minimax_h3", "minimax_h3_image", "ltx_video", "zimage", "flux_klein", "llm", "post_process"}
     for key, value in patch.items():
         if key not in known_groups:
             # Top-level direct keys or groups are both allowed

@@ -90,6 +90,8 @@ def _prepare_scene_image_payload(job: Job, project_folder: str, scene_id: str, m
     the request win over the scene's values.
     """
     _, session = _get_active_session_and_folder(job.project_id)
+    if not (job.params or {}).get("mode") and session.get("image_model_mode") in ("flux_klein", "minimax_h3_image"):
+        mode = session["image_model_mode"]
     inputs = merge_request_overrides(scene_image_prompt_inputs(session, scene_id, mode), job.params or {})
     return _prepare_llm_payload(job, project_folder, {"scene_id": scene_id, **inputs})
 
@@ -158,7 +160,9 @@ def run_scene_image_prompt_job(job: Job, manager: JobManager) -> Dict[str, Any]:
     payload = _prepare_scene_image_payload(job, folder, scene_id, mode)
     manager.update_progress(job.id, 40.0, "generating", scene_id=scene_id, message=f"Generating {mode} image prompt...")
 
-    if mode in ("flux_klein", "flux"):
+    if payload.get("image_edit_model") == "minimax_h3_image" and not payload.get("image_ingredients"):
+        res = img_gen._generate_builder_t2i_prompt(payload)
+    elif mode in ("flux_klein", "flux", "minimax_h3_image") or payload.get("image_edit_model") == "minimax_h3_image":
         res = img_gen._generate_flux_klein_prompt(payload)
     elif mode in ("nano_banana", "nb"):
         res = img_gen._generate_nb_image_prompt(payload)
@@ -274,6 +278,14 @@ def run_edit_prompt_job(job: Job, manager: JobManager) -> Dict[str, Any]:
     payload = _prepare_llm_payload(job, folder)
 
     if target == "image":
+        if scene_id:
+            payload = _prepare_scene_image_payload(job, folder, scene_id, str(job.params.get("mode") or "zimage"))
+            if not payload.get("current_prompt"):
+                _, session = _get_active_session_and_folder(job.project_id)
+                segment = next((item for index, item in enumerate(session.get("segments") or []) if item.get("id") == scene_id or str(index + 1) == str(scene_id)), {})
+                payload["current_prompt"] = segment.get("t2i_prompt") or segment.get("flux_prompt") or ""
+            if payload.get("image_edit_model") == "minimax_h3_image":
+                payload["mode_label"] = "H3 Image"
         res = img_gen._edit_builder_image_prompt(payload)
         field = "t2i_prompt"
     else:
@@ -353,7 +365,9 @@ def run_batch_prompts_job(job: Job, manager: JobManager) -> Dict[str, Any]:
             if kind == "image":
                 mode = str(job.params.get("mode") or "zimage").strip().lower()
                 payload = _prepare_scene_image_payload(job, folder, sid, mode)
-                if mode in ("flux_klein", "flux"):
+                if payload.get("image_edit_model") == "minimax_h3_image" and not payload.get("image_ingredients"):
+                    res = img_gen._generate_builder_t2i_prompt(payload)
+                elif mode in ("flux_klein", "flux", "minimax_h3_image") or payload.get("image_edit_model") == "minimax_h3_image":
                     res = img_gen._generate_flux_klein_prompt(payload)
                 elif mode in ("nano_banana", "nb"):
                     res = img_gen._generate_nb_image_prompt(payload)
