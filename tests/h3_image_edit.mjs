@@ -41,6 +41,9 @@ assert.equal(vm.runInContext('builderImageInstructionKey("flux_klein", stored)',
 assert.equal(vm.runInContext('builderImageInstructionKey("flux_klein")', context), "flux_klein_t2i");
 context.stored = {...stored, use_loras: false};
 assert.equal(vm.runInContext("fluxKleinLoraPayload(stored).lora_count", context), 0);
+assert.equal(vm.runInContext("fluxKleinLoraPayload(stored).lora_1", context), "[none]");
+context.stored = {...stored, lora_count: 1};
+assert.equal(vm.runInContext("fluxKleinLoraPayload(stored).lora_2", context), "[none]");
 console.log("H3 Image: settings, output resize, LoRA controls and prompt instruction routing passed.");
 
 // Exercise the actual main selector and its existing-mode delegation.
@@ -99,6 +102,10 @@ vm.runInContext(declaration("../web/music_video_builder/reference_generation.mjs
 vm.runInContext(nestedReferenceFunction("runFluxReferenceWithH3"), referenceUi);
 vm.runInContext(nestedReferenceFunction("referenceEngineCards"), referenceUi);
 referenceUi.settings = referenceSettings;
+const disabled = vm.runInContext('h3ReferencePayload("Portrait", {...settings, use_loras: false})', referenceUi);
+assert.equal(disabled.use_custom_loras, false);
+assert.equal(disabled.lora_count, 0);
+assert.equal(disabled.loras.length, 0);
 for (const type of ["subject", "location"]) {
   referenceUi.type = type;
   await vm.runInContext('runFluxReferenceWithH3(type, {}, "A new reference", "Reference", {h3: settings})', referenceUi);
@@ -122,6 +129,54 @@ for (const batch of [false, true]) {
 assert.equal((referenceSource.match(/const useH3 = workflow === "minimax_h3_image"/g) || []).length, 2, "both batch workflows recognize H3");
 assert.equal((referenceSource.match(/h3ReferencePayload\(prompt, generatorSettings\?\.h3/g) || []).length, 2, "both batch workflows build H3 payloads");
 console.log("H3 reference generation: subject, location, single and batch cards passed.");
+
+// Use the real reference controls and asynchronous model lists. No installed LoRA is auto-selected.
+const fields = new Map();
+const storage = new Map();
+const wired = new Set();
+const control = (value) => ({...makeElement(), value, addEventListener(type, fn) {this[type] = fn;}});
+const referenceControls = vm.createContext({
+  document: {createElement: makeElement},
+  window: {localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)}},
+  makeField: (name, element) => {fields.set(name, element); return element;},
+  makeInput: control, makeSelect: (_, value) => control(value),
+  makeCheckbox: (name, checked) => {
+    const input = {...control(""), checked};
+    fields.set(name, input);
+    return {input, wrapper: makeElement()};
+  },
+  makeSearchableLoraPicker: value => {
+    const picker = {input: control(value), options: []};
+    picker.wrapper = picker;
+    return picker;
+  },
+  wireSearchablePicker: picker => {assert.ok(!wired.has(picker)); wired.add(picker);},
+  chooseModelValue: (_, value) => value,
+  zUnetPicker: {}, zClipPicker: {}, zVaePicker: {},
+  getJson: async route => route.endsWith("/lora_list")
+    ? {loras: ["installed.safetensors"]} : {settings: {unet_name: "diffusion", clip_name: "encoder", vae_name: "vae", use_loras: false, lora_count: 0}},
+});
+for (const name of ["referenceGeneratorPickerOptions", "setReferenceGeneratorOptions"]) {
+  vm.runInContext(declaration("../web/music_video_builder/reference_generation.mjs", name), referenceControls);
+}
+vm.runInContext(nestedReferenceFunction("buildH3ReferenceControls"), referenceControls);
+const controls = referenceControls.buildH3ReferenceControls();
+const initial = await controls.read();
+assert.equal(initial.use_loras, false);
+assert.equal(initial.lora_count, 0);
+assert.ok(initial.loras.every(item => item.name === "[none]"));
+assert.ok(fields.get("LoRA 1").options.includes("installed.safetensors"));
+const toggle = fields.get("Use H3 Image LoRAs");
+toggle.checked = true;
+toggle.change();
+fields.get("LoRA count").value = "2";
+fields.get("LoRA count").input();
+fields.get("LoRA 2").input.value = "installed.safetensors";
+await controls.read();
+const reopened = await referenceControls.buildH3ReferenceControls().read();
+assert.equal(reopened.lora_count, 2);
+assert.equal(reopened.loras[0].name, "[none]");
+assert.equal(reopened.loras[1].name, "installed.safetensors");
 
 const imagePromptsSource = fs.readFileSync(new URL("../web/music_video_builder/image_prompts.mjs", import.meta.url), "utf8");
 const storyboardStart = imagePromptsSource.indexOf("  async function generateStoryboardT2IPromptForSegment(");

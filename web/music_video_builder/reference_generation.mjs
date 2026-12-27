@@ -57,14 +57,16 @@ function zimageReferencePayload(prompt, settings) {
 // Thumbnail dialog use too.
 
 export function h3ReferencePayload(prompt, settings = {}) {
+  const count = settings.use_loras ? Math.max(0, Math.min(4, Math.trunc(Number(settings.lora_count) || 0))) : 0;
   return {
     ...settings,
     prompt: String(prompt || "").trim(),
     width: 5472,
     height: 3072,
     image_ingredients: [],
-    use_custom_loras: Boolean(settings.use_loras),
-    lora_count: settings.use_loras ? Number(settings.lora_count || 0) : 0,
+    use_custom_loras: count > 0,
+    lora_count: count,
+    loras: (settings.loras || []).slice(0, count),
   };
 }
 
@@ -160,6 +162,7 @@ export function createReferenceGeneration({
     loraPanel.append(makeField("LoRA count", count));
     for (let i = 0; i < 4; i++) {
       const picker = makeSearchableLoraPicker("[none]");
+      wireSearchablePicker(picker);
       const strength = makeInput("1", "number");
       strength.step = "0.01";
       const row = document.createElement("div");
@@ -194,7 +197,6 @@ export function createReferenceGeneration({
       useLoras.input.checked = Boolean(defaults.use_loras); count.value = defaults.lora_count || 0;
       slots.forEach((slot, i) => {
         const config = defaults.loras?.[i] || {};
-        setReferenceGeneratorOptions(slot.picker, slot.picker.options || ["[none]"], config.name || "[none]");
         slot.picker.input.value = config.name || "[none]"; slot.strength.value = config.strength ?? 1;
       });
       inputs.forEach(input => { input.disabled = false; });
@@ -202,7 +204,8 @@ export function createReferenceGeneration({
       status.textContent = "Generates at 16 MP (5472 × 3072). Output size controls the final resize.";
     }).catch(error => { status.textContent = `H3 Image settings unavailable: ${error?.message || error}`; });
     getJson("/vrgdg/workflow_runner/lora_list").then(data => {
-      slots.forEach(slot => setReferenceGeneratorOptions(slot.picker, ["[none]", ...(data.loras || [])], slot.picker.input.value));
+      const options = referenceGeneratorPickerOptions(data.loras, "[none]");
+      slots.forEach(slot => { slot.picker.options = options; });
     }).catch(() => null);
     return {
       panel,
@@ -212,8 +215,8 @@ export function createReferenceGeneration({
         const settings = {...defaults, unet_name: model.input.value.trim(), clip_name: clip.input.value.trim(),
           vae_name: vae.input.value.trim(), output_width: Number(width.value), output_height: Number(height.value),
           seed: Number(seed.value), seed_mode: seedMode.value, use_loras: useLoras.input.checked,
-          lora_count: Math.max(0, Math.min(4, Number(count.value) || 0)),
-          loras: slots.map(slot => ({name: slot.picker.input.value || "[none]", strength: Number(slot.strength.value)}))};
+          lora_count: Math.max(0, Math.min(4, Math.trunc(Number(count.value) || 0))),
+          loras: slots.map(slot => ({name: slot.picker.input.value || "[none]", strength: Number(slot.strength.value === "" ? 1 : slot.strength.value)}))};
         try { window.localStorage.setItem(storageKey, JSON.stringify(settings)); } catch (_error) { /* Per-viewer convenience only. */ }
         return settings;
       },

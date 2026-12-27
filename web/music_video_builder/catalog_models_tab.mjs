@@ -258,6 +258,16 @@ export function renderCatalogTab(body, { category, groups, intro = "", fallback 
       note.style.cssText = "font-size:14px;line-height:1.4;color:#c7d2fe;";
       card.append(note);
     }
+    if (group.actions?.length) {
+      const links = document.createElement("div");
+      links.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;";
+      for (const action of group.actions) {
+        const button = makeMiniButton(action.label);
+        button.addEventListener("click", action.run);
+        links.append(button);
+      }
+      card.append(links);
+    }
     const summary = document.createElement("div");
     summary.textContent = catalogGroupSummary(members);
     summary.style.cssText = "font-size:12px;font-weight:700;color:#94a3b8;";

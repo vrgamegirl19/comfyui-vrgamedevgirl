@@ -55,7 +55,7 @@ export const DMAD_MODEL_FILES = [
 export const VIDEO_BUILDER_CUSTOM_NODES = [
   { id: "vrgdg", label: "VRGameDevGirl Video Builder", note: "The builder’s own custom-node pack. It provides the VRGDG nodes the render workflows use.", url: "https://github.com/vrgamegirl19/comfyui-vrgamedevgirl", current: true },
   { id: "videohelpersuite", label: "ComfyUI-VideoHelperSuite", note: "Video loading, combining, and output nodes used by the builder workflows.", url: "https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite" },
-  { id: "kjnodes", label: "ComfyUI-KJNodes", note: "KJ utility, video, model-loader, and optimization nodes used by LTX and MiniMax workflows.", url: "https://github.com/kijai/ComfyUI-KJNodes" },
+  { id: "kjnodes", label: "ComfyUI-KJNodes", note: "Provides ImageResizeKJv2 for H3 Image and utility nodes used by LTX and MiniMax video workflows.", url: "https://github.com/kijai/ComfyUI-KJNodes" },
   { id: "euler_flow_matching", label: "ComfyUI-EulerFlowMatchingDiscreteScheduler", note: "Required FlowMatchEulerDiscreteScheduler (Custom) node used by Z-Image and Krea image workflows.", url: "https://github.com/erosDiffusion/ComfyUI-EulerDiscreteScheduler" },
   { id: "gguf", label: "ComfyUI-GGUF", note: "GGUF diffusion and text-encoder loaders used by the LTX 2.3 and local LLM options.", url: "https://github.com/city96/ComfyUI-GGUF" },
   { id: "ltxvideo", label: "ComfyUI-LTXVideo", note: "Official LTX-Video support, including the sampler wrappers used by LTX builder workflows.", url: "https://github.com/Lightricks/ComfyUI-LTXVideo" },
@@ -67,7 +67,7 @@ export const VIDEO_BUILDER_CUSTOM_NODES = [
   { id: "controlnet_aux", label: "comfyui_controlnet_aux", note: "RefPack Studio uses its DWPose node to save a motion clip as a pose video, which is the default for motion parts. The pose models download the first time a clip is converted.", url: "https://github.com/Fannovel16/comfyui_controlnet_aux" },
   { id: "bexplains_refpacks", label: "BExplains RefPacks", note: "Optional. Needed to export a RefPack in the BExplains format and to run BExplains RefPack workflows.", url: "https://github.com/BExplains/ComfyUI-RefPacks" },
   { id: "bexplains_h3_refpacks", label: "MiniMax H3 RefPacks (BExplains)", note: "Optional, only for BExplains MiniMax H3 workflows in ComfyUI. The Video Builder does not use it. Needs BExplains RefPacks too.", url: "https://github.com/BExplains/ComfyUI-MiniMax-H3-RefPacks" },
-  { id: "nvidia_vfx", label: "nvidia-vfx (RTX Video Super Resolution)", note: "Optional Python library, not a custom node. The MiniMax H3 2 Pass and 3 Pass final resize can use NVIDIA RTX Video Super Resolution (nvidia_rtx_vsr), which needs it and an NVIDIA RTX GPU. Without it the final resize uses lanczos. Installed with pip from NVIDIA’s index (about 800 MB), so it is not part of Install Missing Nodes.", url: "https://pypi.org/project/nvidia-vfx/" },
+  { id: "nvidia_vfx", label: "nvidia-vfx (RTX Video Super Resolution)", note: "Optional Python library, not a custom node. The H3 Image and MiniMax H3 2 Pass and 3 Pass final resize can use NVIDIA RTX Video Super Resolution (nvidia_rtx_vsr), which needs it and an NVIDIA RTX GPU. Without it the final resize uses lanczos. Installed with pip from NVIDIA’s index (about 800 MB), so it is not part of Install Missing Nodes.", url: "https://pypi.org/project/nvidia-vfx/" },
 ];
 export const ZIMAGE_MODEL_DOWNLOADS = [
   { label: "Z-Image Turbo", url: "https://huggingface.co/Comfy-Org/z_image_turbo/resolve/main/split_files/diffusion_models/z_image_turbo_bf16.safetensors" },
@@ -140,7 +140,7 @@ models/
   vae/
     <chosen MiniMax H3 Image VAE>
   loras/
-    <your selected H3 LoRAs>
+    <optional H3 Image LoRAs>
 
 Choose model variants from the linked folders, then select the downloaded files in the H3 Image settings.
 The generation text encoder is Qwen3-VL 32B. The prompt-enhancer models in the text_encoders folder serve a separate purpose.`,

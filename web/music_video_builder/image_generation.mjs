@@ -24,7 +24,7 @@ export function fluxKleinLoraPayload(settings = {}) {
     lora_count: useLoras ? count : 0,
   };
   for (let slot = 1; slot <= 4; slot++) {
-    const config = settings.loras?.[slot - 1] || {};
+    const config = slot <= payload.lora_count ? settings.loras?.[slot - 1] || {} : {};
     payload[`lora_${slot}`] = config.name || "[none]";
     payload[`strength_${slot}`] = Number(config.strength ?? 1);
   }

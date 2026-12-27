@@ -773,6 +773,54 @@
     "download_size": 335304388
   },
   {
+    "id": "minimax_h3_image_diffusion",
+    "note": "Default H3 Image diffusion model. Choose a single variant.",
+    "label": "MiniMax H3 Image INT8",
+    "category": "image",
+    "groups": [
+      "MiniMax H3 Image"
+    ],
+    "folder": "diffusion_models",
+    "filename": "minimax_h3_image_pruned_int8_convrot.safetensors",
+    "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors",
+    "page": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/blob/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors",
+    "format": "safetensors",
+    "default": false,
+    "download_size": 20979314802
+  },
+  {
+    "id": "minimax_h3_image_text_encoder",
+    "note": "Generation text encoder for MiniMax H3 Image. Reuse it if already installed.",
+    "label": "Qwen3-VL 32B INT8",
+    "category": "image",
+    "groups": [
+      "MiniMax H3 Image"
+    ],
+    "folder": "text_encoders",
+    "filename": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+    "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+    "page": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/blob/main/text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+    "format": "safetensors",
+    "default": false,
+    "download_size": 27141342152
+  },
+  {
+    "id": "minimax_h3_image_vae",
+    "note": "Use the image VAE for start frames and Reference Builder.",
+    "label": "MiniMax H3 Image VAE FP16",
+    "category": "image",
+    "groups": [
+      "MiniMax H3 Image"
+    ],
+    "folder": "vae",
+    "filename": "minimax_h3_image_vae_fp16.safetensors",
+    "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/vae/minimax_h3_image_vae_fp16.safetensors",
+    "page": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/blob/main/vae/minimax_h3_image_vae_fp16.safetensors",
+    "format": "safetensors",
+    "default": false,
+    "download_size": 1168505312
+  },
+  {
     "id": "krea2_diffusion",
     "label": "Krea2 diffusion model",
     "category": "image",

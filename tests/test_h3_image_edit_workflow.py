@@ -21,7 +21,7 @@ def helpers():
         exec(compile(ast.Module(body=nodes, type_ignores=[]), filename, "exec"), namespace)
     def load(path):
         return str(path), json.loads(Path(path).read_text(encoding="utf-8"))
-    namespace.update(_load_api_template=load, _clean_lora_name=lambda value: str(value or "[none]"),
+    namespace.update(_fall_back_from_unavailable_rtx_vsr=Mock(), _load_api_template=load, _clean_lora_name=lambda value: str(value or "[none]"),
                      _installed_model_choice=lambda category, value, label: value, _image_paths_from_payload_ingredients=Mock(return_value=[]))
     return namespace
 
@@ -36,7 +36,7 @@ class H3ImageEditTests(unittest.TestCase):
     def test_preserves_workflow_sampling_and_delivery_settings(self):
         graph = self.build()
         sample = graph["38"]["inputs"]
-        self.assertEqual((sample["steps"], sample["cfg"], sample["sampler_name"], sample["scheduler"], sample["denoise"]), (4, 1, "lcm", "simple", 1))
+        self.assertEqual((sample["steps"], sample["cfg"], sample["sampler_name"], sample["scheduler"], sample["denoise"]), (8, 1, "euler", "beta", 1))
         self.assertEqual((graph["64"]["inputs"]["value"], graph["65"]["inputs"]["value"]), (5472, 3072))
         resize = graph["66"]["inputs"]
         self.assertEqual((resize["width"], resize["height"], resize["upscale_method"]), (1920, 1080, "nvidia_rtx_vsr"))
@@ -60,6 +60,23 @@ class H3ImageEditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "up to 8"):
             self.build()
 
+    def test_optional_loras_default_to_off_without_any_preselected_files(self):
+        defaults = self.ns["_minimax_h3_image_defaults"]()
+        self.assertFalse(defaults["use_loras"])
+        self.assertEqual(defaults["lora_count"], 0)
+        self.assertEqual(defaults["seed"], 1218000)
+        self.assertTrue(all(entry["name"] == "[none]" for entry in defaults["loras"]))
+        self.assertEqual([entry["strength"] for entry in defaults["loras"]], [0.3, 1.0, 1.0, 1.0])
+        raw = json.loads(Path(self.ns["_minimax_h3_image_api_template_path"]()).read_text())["80"]["inputs"]
+        self.assertTrue(all(raw[f"lora_{i}"] == "[none]" for i in range(1, 21)))
+        lookup = Mock(side_effect=lambda category, name, label: name)
+        self.ns["_installed_model_choice"] = lookup
+        for overrides in ({}, {"use_loras": False, "lora_count": 2, "lora_1": "previous.safetensors"},
+                          {"use_loras": True, "lora_count": 0}, {"use_loras": True, "lora_count": 2}):
+            graph = self.build(**overrides)
+            self.assertTrue(all(graph["80"]["inputs"][f"lora_{i}"] == "[none]" for i in range(1, 21)))
+        self.assertFalse(any(call.args[0] == "loras" for call in lookup.call_args_list))
+
     def test_loras_are_selectable_and_zero_strength_is_preserved(self):
         graph = self.build(use_custom_loras=True, lora_count=3, lora_1="one.safetensors", strength_1=0,
                            lora_2="two.safetensors", strength_2=-0.5, lora_3="three.safetensors", strength_3=0.7)
@@ -77,7 +94,7 @@ class H3ImageEditTests(unittest.TestCase):
             self.assertTrue(all(loras[f"lora_{i}"] == "[none]" for i in range(1, 21)))
 
     def test_saved_array_settings_work_without_slot_fields(self):
-        loras = self.build(lora_count=1, loras=[{"name": "custom.safetensors", "strength": 0.35}])["80"]["inputs"]
+        loras = self.build(use_loras=True, lora_count=1, loras=[{"name": "custom.safetensors", "strength": 0.35}])["80"]["inputs"]
         self.assertEqual((loras["lora_1"], loras["strength_1"]), ("custom.safetensors", 0.35))
 
     def test_flux_backend_routes_to_h3_and_keeps_explicit_zero_seed(self):

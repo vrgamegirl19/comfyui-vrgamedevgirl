@@ -78,6 +78,22 @@ class H3ImageApiTests(unittest.TestCase):
         result = schemas.extract_effective_settings(self.session)["minimax_h3_image"]
         self.assertEqual((result["width"], result["height"], result["output_width"]), (5472, 3072, 1920))
 
+    def test_no_loras_or_nvidia_library_needed_for_start_frame_or_reference(self):
+        with patch.object(module("runner.api_graph"), "nvidia_vsr_available", return_value=False):
+            asyncio.run(images.generate_scene_image_async("project", "s1", {"mode": "minimax_h3_image"}))
+            for kind, rid in (("subjects", "singer"), ("locations", "coast")):
+                asyncio.run(refs.run_reference_image_job(self.job({
+                    "kind": kind, "ref_id": rid, "mode": "minimax_h3_image"}), MagicMock()))
+        self.assertEqual(len(self.client.submitted_prompts), 3)
+        for entry in self.client.submitted_prompts:
+            graph = entry["prompt"]
+            sample = graph["38"]["inputs"]
+            self.assertEqual((sample["steps"], sample["sampler_name"], sample["scheduler"]), (8, "euler", "beta"))
+            self.assertEqual((sample["cfg"], sample["denoise"]), (1, 1))
+            self.assertEqual(graph["66"]["inputs"]["upscale_method"], "lanczos")
+            self.assertEqual(graph["80"]["inputs"]["lora_count"], 0)
+            self.assertFalse(graph["80"]["inputs"]["use_custom_loras"])
+
     def test_explicit_h3_uses_h3_defaults_when_flux_is_selected(self):
         self.session["flux_klein_settings"] = {"image_edit_model": "flux_klein", "unet_name": "flux-model"}
         payload = settings.effective_h3_image_settings(self.session)

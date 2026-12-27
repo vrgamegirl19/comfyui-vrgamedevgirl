@@ -268,7 +268,7 @@ export function buildInspectorPanels({
         makeFluxCreateButton(),
       ]),
     },
-  ], { modelSelectionLabel: "Flux/Klein" });
+  ], { modelSelectionLabel: "Flux/Klein or H3 Image" });
   fluxKleinPanel.append(
     fluxKleinSubTabs.wrapper,
   );

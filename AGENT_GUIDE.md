@@ -798,7 +798,9 @@ The `mcp_server` package is a standalone, zero-dependency Model Context Protocol
 #### Tools
 #### MiniMax H3 Image
 
-Use `modes_list` to inspect `minimax_h3_image`. This mode creates still images locally in ComfyUI. Check the installed diffusion model, text encoder, image VAE and LoRAs before submitting a job. The default four-step preset expects both LoRAs named in the workflow. Users can change the files or disable LoRAs and choose compatible sampling settings. The graph needs MiniMaxH3ImageConditioning and ImageResizeKJv2 with NVIDIA RTX VSR support.
+Use `modes_list` to inspect `minimax_h3_image`. This mode creates still images locally in ComfyUI. Open **Models → Download models → H3 Image** to install the diffusion model, Qwen3-VL text encoder and image VAE. Choose **H3 Image dependencies** to check ComfyUI's MiniMaxH3ImageConditioning and install KJNodes for ImageResizeKJv2. The final resize uses Lanczos when the optional NVIDIA VFX library is unavailable.
+
+New presets use eight Euler steps, the beta scheduler, CFG 1 and denoise 1. LoRAs are off by default. Slot strengths start at 0.3 for the first slot and 1.0 for the rest. To use them, enable LoRAs, choose one to four slots in the UI and pick each installed file and strength. For agent requests set `use_loras` to true, `lora_count` to the number of slots and `loras` to a list of objects with `name` and `strength`. Use sampling settings suited to the selected model and LoRAs.
 
 - To generate a character or environment, call `reference_image_generate` with `project_id`, `kind` (`subjects` or `locations`), `ref_id` and `mode` set to `minimax_h3_image`. Supply a prompt or use the saved description. Set `generate_prompt` to true to ask the configured LLM to write a three-view character sheet or an empty location. The LLM may be remote depending on the user's settings.
 - To fill missing cards, use `reference_images_generate` with the same mode and kind. Optional `ref_ids` limit the batch. Leave `only_missing` true to keep existing pictures. Wait for the job to finish before using the new cards.

@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
+const { readBuilderModule } = require('./builder_source.cjs');
 const { fire, loadDialog, makeContext, walk } = require('./models_dialog_harness.cjs');
 
 // The Models dialog with the real dialogs.mjs and the real model catalog (core/model_catalog.json), served the way the Builder's installer serves
@@ -18,9 +19,10 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 async function openTab(label, rows = ROWS, status = {}) {
   const calls = [];
   const context = makeContext({
-    getJson: async (url) => { calls.push(['get', url]); return url.endsWith('/models/status') ? { models: rows, ...status } : {}; },
+    getJson: async (url) => { calls.push(['get', url]); return url.endsWith('/models/status') ? { models: rows, ...status } : status; },
     postJson: async (url, body) => { calls.push(['post', url, JSON.parse(JSON.stringify(body))]); return { models: rows }; },
   });
+  vm.runInContext(readBuilderModule('custom_nodes_status.mjs'), context);
   loadDialog(context);
   context.args = { modelSelections: [] };
   vm.runInContext('showModelDownloadModal(args)', context);
@@ -30,7 +32,7 @@ async function openTab(label, rows = ROWS, status = {}) {
   fire(button(label), 'click');
   await flush();
   await flush();
-  return { all, button, calls, text: () => all().map((node) => node.textContent || '').join('\n') };
+  return { all, button, calls, opened: context.opened, text: () => all().map((node) => node.textContent || '').join('\n') };
 }
 
 for (const [label, category] of [['Image Models', 'image'], ['LLM Models', 'llm'], ['MiniMax H3', 'minimax']]) {
@@ -84,4 +86,64 @@ test('an older Builder whose installer has none of these files still shows the p
   const shown = text();
   assert.match(shown, /Required diffusion model, Qwen3-VL text encoder, video VAE, and audio VAE/);
   assert.equal(all().some((node) => node.tag === 'button' && node.textContent === 'Install Selected'), false);
+});
+
+test('H3 Image installs exactly the three workflow model files with no LoRAs', async () => {
+  const { all, button, calls, opened, text } = await openTab('H3 Image');
+  const graph = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'Workflows', 'UsedForUIDoNotTouch', 'minimax_h3_image_edit_API.json'), 'utf8'));
+  const files = [graph[29].inputs.unet_name, graph[30].inputs.clip_name, graph[31].inputs.vae_name];
+  const models = CATALOG.filter(row => row.groups.includes('MiniMax H3 Image'));
+  assert.deepEqual(models.map(row => row.filename), files);
+  assert.deepEqual(models.map(row => row.folder), ['diffusion_models', 'text_encoders', 'vae']);
+  for (const model of models) {
+    assert.ok(text().includes(model.filename));
+    assert.equal(model.url, 'https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/' + model.folder + '/' + model.filename);
+  }
+  fire(button('All model variants'), 'click');
+  assert.ok(opened.includes('https://huggingface.co/Comfy-Org/MiniMax-H3-Image/tree/main'));
+  const tick = all().find(node => node.title.startsWith('Tick or untick every file'));
+  assert.equal(tick.checked, false);
+  tick.checked = true;
+  fire(tick, 'change');
+  await all().find(node => node.textContent.startsWith('Install Selected')).onclick();
+  assert.deepEqual(calls.filter(call => call[0] === 'post'), [
+    ['post', '/vrgdg/video_builder/models/install', { ids: models.map(row => row.id) }],
+  ]);
+});
+
+test('H3 Image dependency install excludes unrelated packs and optional libraries', async () => {
+  const { button, calls, text } = await openTab('Image Models', ROWS, {
+    manager_available: true, h3_image_nodes: { MiniMaxH3ImageConditioning: false },
+    nodes: [{ id: 'kjnodes', installed: false }, { id: 'ltxvideo', installed: false },
+      { id: 'nvidia_vfx', source: 'pip', installed: false }],
+  });
+  fire(button('H3 Image dependencies'), 'click');
+  await flush();
+  assert.match(text(), /Update ComfyUI and restart to load MiniMaxH3ImageConditioning/);
+  assert.match(text(), /ComfyUI-KJNodes/);
+  assert.doesNotMatch(text(), /ComfyUI-LTXVideo/);
+  await button('Install Missing H3 Image Nodes').onclick();
+  assert.deepEqual(calls.filter(call => call[0] === 'post'), [
+    ['post', '/vrgdg/video_builder/custom_nodes/install', { ids: ['kjnodes'] }],
+  ]);
+  fire(button('Back to H3 Image'), 'click');
+  await flush();
+  assert.ok(button('H3 Image dependencies'));
+});
+
+test('H3 Image still links to the model folders when the catalog is unavailable', async () => {
+  const { button, opened } = await openTab('H3 Image', []);
+  fire(button('H3 Image VAE models'), 'click');
+  assert.ok(opened.includes('https://huggingface.co/Comfy-Org/MiniMax-H3-Image/tree/main/vae'));
+});
+
+test('a loaded resize node avoids an extra KJNodes installation', async () => {
+  const { button, calls } = await openTab('H3 Image', ROWS, {
+    manager_available: true, h3_image_nodes: { MiniMaxH3ImageConditioning: true, ImageResizeKJv2: true },
+    nodes: [{ id: 'kjnodes', installed: false }],
+  });
+  fire(button('H3 Image dependencies'), 'click');
+  await flush();
+  await button('Install Missing H3 Image Nodes').onclick();
+  assert.equal(calls.some(call => call[0] === 'post'), false);
 });
